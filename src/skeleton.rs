@@ -492,6 +492,57 @@ pub fn curvilinear_skeleton(
     t.result()
 }
 
+/// Shape kept by [`parallel_skeleton`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ParallelShape {
+    Ultimate,
+    Curvilinear,
+    Surface,
+}
+
+/// Parallel thinning with critical kernels, for an 8-connected (2D) or
+/// 26-connected (3D) object. `None` when the combination is not provided
+/// (as in pink26: 2D curvilinear asymmetric, 2D surface, 3D surface asymmetric).
+pub fn parallel_skeleton(
+    image: &[bool],
+    shape: &[usize],
+    kind: ParallelShape,
+    symmetric: bool,
+    max_steps: Option<usize>,
+    inhibit: Option<&[bool]>,
+) -> Option<Vec<bool>> {
+    if max_steps == Some(0) {
+        return Some(image.to_vec());
+    }
+    match (shape.len(), kind, symmetric) {
+        (2, ParallelShape::Ultimate, true) => {
+            Some(crate::parallel2d::mk2(image, shape, max_steps, inhibit))
+        }
+        (2, ParallelShape::Ultimate, false) => {
+            Some(crate::parallel2d::nk2b(image, shape, max_steps, inhibit))
+        }
+        (2, ParallelShape::Curvilinear, true) => {
+            Some(crate::parallel2d::ck2(image, shape, max_steps, inhibit))
+        }
+        (3, ParallelShape::Ultimate, true) => {
+            Some(crate::parallel3d::mk3(image, shape, max_steps, inhibit))
+        }
+        (3, ParallelShape::Ultimate, false) => {
+            Some(crate::parallel3d::amk3(image, shape, max_steps, inhibit))
+        }
+        (3, ParallelShape::Curvilinear, true) => {
+            Some(crate::parallel3d::ck3a(image, shape, max_steps, inhibit))
+        }
+        (3, ParallelShape::Curvilinear, false) => {
+            Some(crate::parallel3d::ack3a(image, shape, max_steps, inhibit))
+        }
+        (3, ParallelShape::Surface, true) => {
+            Some(crate::parallel3d::sk3(image, shape, max_steps, inhibit))
+        }
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

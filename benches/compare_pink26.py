@@ -10,7 +10,7 @@ import numpy as np
 from scipy import ndimage as ndi
 
 import digitopo
-from digitopo import skeleton, topology
+from digitopo import skeleton, topology, watershed
 
 try:
     import pink26
@@ -45,7 +45,13 @@ FUNCTIONS = [
     ("topology", "topology"),
     ("skeleton", "ultimate_skeleton"),
     ("skeleton", "curvilinear_skeleton"),
+    ("skeleton", "parallel_skeleton"),
 ]
+
+
+def relief(shape, sigma):
+    smooth = ndi.gaussian_filter(np.random.default_rng(0).random(shape), sigma)
+    return (255 * (smooth - smooth.min()) / np.ptp(smooth)).astype(np.uint8)
 
 print(f"digitopo {digitopo.__version__}")
 print(f"{'image':12s} {'function':22s} {'pink26':>9s} {'digitopo':>9s}  same")
@@ -58,6 +64,20 @@ for label, mask, connectivity in [
         theirs = None
         if pink26 is not None and hasattr(getattr(pink26, module), name):
             theirs_time, theirs = best(lambda: getattr(getattr(pink26, module), name)(mask, connectivity))
+            print(f"{label:12s} {name:22s} {theirs_time:8.3f}s {ours_time:8.3f}s  {same(ours, theirs)}")
+        else:
+            print(f"{label:12s} {name:22s} {'-':>9s} {ours_time:8.3f}s")
+
+for label, image, connectivity in [
+    ("2D 1024^2", relief((1024, 1024), 3), 8),
+    ("3D 128^3", relief((128, 128, 128), 3), 26),
+]:
+    markers = np.random.default_rng(1).random(image.shape) < 0.001
+    for name, args in [("topological_watershed", (image, connectivity)),
+                       ("watershed_lines", (image, markers, connectivity))]:
+        ours_time, ours = best(lambda: getattr(watershed, name)(*args))
+        if pink26 is not None:
+            theirs_time, theirs = best(lambda: getattr(pink26.watershed, name)(*args))
             print(f"{label:12s} {name:22s} {theirs_time:8.3f}s {ours_time:8.3f}s  {same(ours, theirs)}")
         else:
             print(f"{label:12s} {name:22s} {'-':>9s} {ours_time:8.3f}s")

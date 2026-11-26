@@ -184,6 +184,76 @@ fn _curvilinear_skeleton<'py>(
     )
 }
 
+fn read_u8<'a>(array: &'a PyReadonlyArrayDyn<'_, u8>) -> (std::borrow::Cow<'a, [u8]>, Vec<usize>) {
+    let data = match array.as_slice() {
+        Ok(slice) => std::borrow::Cow::Borrowed(slice),
+        Err(_) => std::borrow::Cow::Owned(array.as_array().iter().copied().collect()),
+    };
+    (data, array.shape().to_vec())
+}
+
+#[pyfunction]
+fn _topological_watershed<'py>(
+    py: Python<'py>,
+    image: PyReadonlyArrayDyn<'py, u8>,
+    connectivity: u32,
+) -> Output<'py, u8> {
+    let (data, shape) = read_u8(&image);
+    let result = py.detach(|| crate::watershed::topological_watershed(&data, &shape, connectivity));
+    write(py, result, &shape)
+}
+
+#[pyfunction]
+fn _watershed_lines<'py>(
+    py: Python<'py>,
+    image: PyReadonlyArrayDyn<'py, u8>,
+    markers: Mask<'py>,
+    connectivity: u32,
+) -> Output<'py, bool> {
+    let (data, shape) = read_u8(&image);
+    let (markers, _) = read(&markers);
+    let result =
+        py.detach(|| crate::watershed::watershed_lines(&data, &markers, &shape, connectivity));
+    write(py, result, &shape)
+}
+
+#[pyfunction]
+#[pyo3(signature = (mask, kind, symmetric, max_steps, inhibit=None))]
+fn _parallel_skeleton<'py>(
+    py: Python<'py>,
+    mask: Mask<'py>,
+    kind: u8,
+    symmetric: bool,
+    max_steps: i64,
+    inhibit: Option<Mask<'py>>,
+) -> Output<'py, bool> {
+    use crate::skeleton::ParallelShape;
+    let (image, shape) = read(&mask);
+    let inhibit = inhibit.as_ref().map(|i| read(i).0);
+    let kind = match kind {
+        0 => ParallelShape::Ultimate,
+        1 => ParallelShape::Curvilinear,
+        _ => ParallelShape::Surface,
+    };
+    let steps = (max_steps >= 0).then_some(max_steps as usize);
+    let result = py.detach(|| {
+        crate::skeleton::parallel_skeleton(
+            &image,
+            &shape,
+            kind,
+            symmetric,
+            steps,
+            inhibit.as_deref(),
+        )
+    });
+    match result {
+        Some(result) => write(py, result, &shape),
+        None => Err(PyValueError::new_err(
+            "this combination of shape and symmetry is not provided",
+        )),
+    }
+}
+
 #[pymodule]
 fn _core(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(_simple_points, module)?)?;
@@ -198,5 +268,8 @@ fn _core(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(_squared_distance, module)?)?;
     module.add_function(wrap_pyfunction!(_ultimate_skeleton, module)?)?;
     module.add_function(wrap_pyfunction!(_curvilinear_skeleton, module)?)?;
+    module.add_function(wrap_pyfunction!(_topological_watershed, module)?)?;
+    module.add_function(wrap_pyfunction!(_watershed_lines, module)?)?;
+    module.add_function(wrap_pyfunction!(_parallel_skeleton, module)?)?;
     Ok(())
 }

@@ -48,7 +48,7 @@ Recipe ids are stable; printed numbers are those of the 2026-11-26 build.
 
 `priority` defaults to the squared Euclidean distance to the background, which gives a centred skeleton comparable to the medial axis of recipe-76 (Fiche 105), without changing the topology.
 
-## Lot 2: topology section to be written
+## Lot 2: topology section to be written (implemented)
 
 | Function | Returns | Use |
 | :--- | :--- | :--- |
@@ -57,6 +57,12 @@ Recipe ids are stable; printed numbers are those of the 2026-11-26 build.
 | `watershed.watershed_lines(image, markers, connectivity)` | `bool` mask | Watershed lines from markers |
 | `evaluation.topology_errors(prediction, reference, connectivity)` | `Topology` of the differences | Evaluating a segmentation, including one produced by a neural network |
 | `evaluation.cl_dice(prediction, reference, connectivity)` | `float` | Overlap of networks (vessels, roots, roads) |
+
+Notes on lot 2:
+
+- `parallel_skeleton` gives pink26's results: Pink's lskelMK2, lskelNK2b and lskelCK2 in 2D, and pink26's corrected lskelMK3, lskelAMK3, lskelCK3a, lskelACK3a and lskelSK3 in 3D. Connectivity 8 or 26 only; the combinations that pink26 does not provide raise `DigitopoError`.
+- `topological_watershed` and `watershed_lines` give pink26's results (Pink's lwshedtopo with pink26's second pass), with connectivity 4 or 8 in 2D and 6, 18 or 26 in 3D. The image has no frame, unlike the topology and skeleton functions.
+- `evaluation` has no equivalent in pink26. `topology_errors` returns signed differences (prediction minus reference) of global counts. `cl_dice` follows Shit et al. (CVPR 2021) with digitopo's curvilinear skeletons: the symmetric parallel one for connectivity 8 or 26, the sequential one for 4 or 6.
 
 ## Lot 3: from topology to measurement
 

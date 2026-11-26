@@ -13,14 +13,18 @@
 //! * [`euler`]: Euler characteristic and Betti numbers.
 //! * [`distance`]: exact squared Euclidean distance.
 //! * [`skeleton`]: ultimate and curvilinear homotopic skeletons (2D, 3D).
+//! * [`watershed`]: topological watershed and watershed lines (2D, 3D).
 
 pub mod cube;
 pub mod distance;
 pub mod euler;
 pub(crate) mod grid;
 pub mod numbers;
+pub mod parallel2d;
+pub mod parallel3d;
 pub(crate) mod pink_rbt;
 pub mod skeleton;
+pub mod watershed;
 
 #[cfg(feature = "python")]
 mod python;
