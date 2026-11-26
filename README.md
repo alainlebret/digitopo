@@ -37,15 +37,22 @@ print(topology.topology(curve, 8))                # Topology(objects=1, holes=1,
 - Python tests against independent references: the NumPy test of recipe-157 of the guide, SciPy labelling, `skimage.measure.euler_number`.
 - `tests/python/test_oracle_pink26.py`: every function of the API compared point by point with pink26, in 2D and 3D, for the four connectivities, on smooth and noisy random images, with the default, integer and float priorities, with and without `inhibit` (skipped when pink26 is not installed).
 
-Speed on an Apple M-series laptop, one thread (same results as pink26):
+Speed on a laptop with 11 cores (Apple silicon), best of 5 runs, `benches/compare_pink26.py`. The results are identical to pink26 in every case.
 
-| Image | Function | pink26 | digitopo |
-| :--- | :--- | ---: | ---: |
-| 2D 1024 x 1024 | `simple_points` | 0.009 s | 0.012 s |
-| 2D 1024 x 1024 | `ultimate_skeleton` | 0.19 s | 0.26 s |
-| 3D 128^3 | `simple_points` | 1.12 s | 0.17 s |
-| 3D 128^3 | `ultimate_skeleton` | 1.61 s | 1.22 s |
-| 3D 128^3 | `curvilinear_skeleton` | 12.5 s | 2.9 s |
+| Image | Function | pink26 | digitopo, 1 thread | digitopo, 11 threads |
+| :--- | :--- | ---: | ---: | ---: |
+| 2D 1024 x 1024 | `simple_points` | 0.009 s | 0.005 s | 0.001 s |
+| 2D 1024 x 1024 | `point_types` | 0.009 s | 0.007 s | 0.001 s |
+| 2D 1024 x 1024 | `ultimate_skeleton` | 0.19 s | 0.19 s | 0.18 s |
+| 2D 1024 x 1024 | `curvilinear_skeleton` | 0.21 s | 0.22 s | 0.20 s |
+| 3D 128^3 | `simple_points` | 1.10 s | 0.047 s | 0.006 s |
+| 3D 128^3 | `point_types` | 1.10 s | 0.12 s | 0.014 s |
+| 3D 128^3 | `ultimate_skeleton` | 1.57 s | 0.71 s | 0.64 s |
+| 3D 128^3 | `curvilinear_skeleton` | 12.5 s | 2.1 s | 2.0 s |
+
+The point-by-point functions, the Euler characteristic and the distance map run on all cores (rayon); set `RAYON_NUM_THREADS` to limit them. The sequential skeletons follow Pink's order point after point and use one core, apart from their distance map.
+
+In 3D, the simplicity test uses Bertrand's topological numbers with early exits, which is faster than the cube test of Couprie and Bertrand and equal to it on all $2^{26}$ configurations (exhaustive test); the cube test remains the reference, and serves in 4D.
 
 ## Development
 

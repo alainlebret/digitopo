@@ -15,7 +15,7 @@
 //! For the small adjacency (4 or 6) the roles are swapped.
 
 use crate::Adjacency;
-use crate::grid::{Padded, configuration};
+use crate::grid::{Padded, configuration32};
 
 /// Neighbour graph of the 3^d - 1 neighbours of a point (d = 2 or 3).
 pub(crate) struct Neighbourhood {
@@ -29,6 +29,8 @@ pub(crate) struct Neighbourhood {
     face_adjacent: Vec<u32>,
     /// For each neighbour, the neighbours touching it.
     adjacent: Vec<u32>,
+    /// In 2D, (T, T bar) of the 256 configurations, large then small adjacency.
+    table: Vec<[(u8, u8); 2]>,
 }
 
 impl Neighbourhood {
@@ -54,6 +56,7 @@ impl Neighbourhood {
             geodesic: 0,
             face_adjacent: vec![0; offsets.len()],
             adjacent: vec![0; offsets.len()],
+            table: Vec::new(),
         };
         for (b, p) in offsets.iter().enumerate() {
             if nonzero(p) == 1 {
@@ -71,6 +74,16 @@ impl Neighbourhood {
                     }
                 }
             }
+        }
+        if dim == 2 {
+            neighbourhood.table = (0..256u32)
+                .map(|c| {
+                    [
+                        neighbourhood.count(c, Adjacency::Large),
+                        neighbourhood.count(c, Adjacency::Small),
+                    ]
+                })
+                .collect();
         }
         neighbourhood
     }
@@ -97,8 +110,23 @@ impl Neighbourhood {
     }
 
     /// Topological numbers (T, T bar) of a point whose neighbours are `configuration`.
+    #[cfg(test)]
     pub fn numbers(&self, configuration: u128, adjacency: Adjacency) -> (u8, u8) {
-        let object = configuration as u32 & self.all;
+        self.numbers32(configuration as u32, adjacency)
+    }
+
+    /// Same as [`Self::numbers`], for a configuration of at most 26 bits.
+    #[inline]
+    pub fn numbers32(&self, configuration: u32, adjacency: Adjacency) -> (u8, u8) {
+        if self.table.is_empty() {
+            self.count(configuration, adjacency)
+        } else {
+            self.table[(configuration & 0xff) as usize][adjacency as usize]
+        }
+    }
+
+    fn count(&self, configuration: u32, adjacency: Adjacency) -> (u8, u8) {
+        let object = configuration & self.all;
         let background = !object & self.all;
         let large = |set| Self::components(set, &self.adjacent, self.all);
         let small = |set| Self::components(set & self.geodesic, &self.face_adjacent, self.faces);
@@ -108,9 +136,80 @@ impl Neighbourhood {
         }
     }
 
+    /// Simplicity for either adjacency, the small one by duality. In 3D this
+    /// is faster than the cube test, and equal to it on all 2^26
+    /// configurations (test `all_3d_configurations_numbers_agree_with_cube`).
+    #[inline]
+    pub fn is_simple(&self, configuration: u32, adjacency: Adjacency) -> bool {
+        match adjacency {
+            Adjacency::Large => self.is_simple_large(configuration),
+            Adjacency::Small => self.is_simple_large(!configuration & self.all),
+        }
+    }
+
+    /// Simplicity for the large adjacency: T = 1, then T bar = 1 (stops at the first failure).
+    #[inline]
+    pub fn is_simple_large(&self, configuration: u32) -> bool {
+        let object = configuration & self.all;
+        let background = !object & self.all;
+        object != 0
+            && background & self.faces != 0
+            && Self::components_up_to_two(object, &self.adjacent, self.all) == 1
+            && Self::components_up_to_two(
+                background & self.geodesic,
+                &self.face_adjacent,
+                self.faces,
+            ) == 1
+    }
+
+    /// T > 1, without counting all the components.
+    #[inline]
+    pub fn t_above_one(&self, configuration: u32, adjacency: Adjacency) -> bool {
+        let object = configuration & self.all;
+        match adjacency {
+            Adjacency::Large => Self::components_up_to_two(object, &self.adjacent, self.all) > 1,
+            Adjacency::Small => {
+                Self::components_up_to_two(object & self.geodesic, &self.face_adjacent, self.faces)
+                    > 1
+            }
+        }
+    }
+
+    /// T bar > 1, without counting all the components.
+    #[inline]
+    pub fn t_bar_above_one(&self, configuration: u32, adjacency: Adjacency) -> bool {
+        self.t_above_one(!configuration & self.all, adjacency.complement())
+    }
+
+    /// Like `components`, but stops counting at 2.
+    #[inline]
+    fn components_up_to_two(set: u32, adjacency: &[u32], touching: u32) -> u8 {
+        let (mut remaining, mut count) = (set, 0);
+        while remaining != 0 {
+            let seed = remaining & remaining.wrapping_neg();
+            let (mut component, mut frontier) = (seed, seed);
+            while frontier != 0 {
+                let bit = frontier.trailing_zeros() as usize;
+                frontier &= frontier - 1;
+                let new = adjacency[bit] & set & !component;
+                component |= new;
+                frontier |= new;
+            }
+            remaining &= !component;
+            if component & touching != 0 {
+                count += 1;
+                if count == 2 {
+                    return 2;
+                }
+            }
+        }
+        count
+    }
+
     /// Number of object neighbours for the adjacency of the object.
-    pub fn neighbour_count(&self, configuration: u128, adjacency: Adjacency) -> u32 {
-        let object = configuration as u32 & self.all;
+    #[inline]
+    pub fn neighbour_count(&self, configuration: u32, adjacency: Adjacency) -> u32 {
+        let object = configuration & self.all;
         match adjacency {
             Adjacency::Large => object.count_ones(),
             Adjacency::Small => (object & self.faces).count_ones(),
@@ -118,14 +217,15 @@ impl Neighbourhood {
     }
 }
 
-/// Applies `f(is_object, configuration)` to every point of a 2D or 3D image.
-fn map_points<T>(image: &[bool], shape: &[usize], mut f: impl FnMut(bool, u128) -> T) -> Vec<T> {
+/// Applies `f(is_object, configuration)` to every point of a 2D or 3D image, in parallel.
+fn map_points<T: Copy + Default + Send>(
+    image: &[bool],
+    shape: &[usize],
+    f: impl Fn(bool, u32) -> T + Sync,
+) -> Vec<T> {
     let padded = Padded::new(image, shape);
     let offsets = padded.offsets();
-    padded
-        .interior()
-        .map(|x| f(padded.data[x], configuration(&padded.data, x, &offsets)))
-        .collect()
+    padded.map(|x| f(padded.data[x], configuration32(&padded.data, x, &offsets)))
 }
 
 /// T and T bar of every point, object or background.
@@ -135,7 +235,7 @@ pub fn topological_numbers(
     adjacency: Adjacency,
 ) -> (Vec<u8>, Vec<u8>) {
     let neighbourhood = Neighbourhood::new(shape.len());
-    map_points(image, shape, |_, c| neighbourhood.numbers(c, adjacency))
+    map_points(image, shape, |_, c| neighbourhood.numbers32(c, adjacency))
         .into_iter()
         .unzip()
 }
@@ -148,7 +248,7 @@ pub fn point_types(image: &[bool], shape: &[usize], adjacency: Adjacency) -> Vec
         if !object {
             return 0;
         }
-        match neighbourhood.numbers(c, adjacency) {
+        match neighbourhood.numbers32(c, adjacency) {
             (1, 1) => 1,
             (t, _) if t > 2 => 2,
             (2, _) => 3,
@@ -168,7 +268,7 @@ pub fn point_classes_3d(image: &[bool], shape: &[usize]) -> Vec<u8> {
         if !object {
             return 0;
         }
-        match neighbourhood.numbers(c, Adjacency::Large) {
+        match neighbourhood.numbers32(c, Adjacency::Large) {
             (_, 0) => 1, // A interior
             (0, _) => 2, // B isolated
             (1, 1) => 3, // C border
@@ -196,7 +296,7 @@ pub fn curve_points(image: &[bool], shape: &[usize], adjacency: Adjacency) -> Ve
     map_points(image, shape, |object, c| {
         object
             && neighbourhood.neighbour_count(c, adjacency) == 2
-            && neighbourhood.numbers(c, adjacency).0 == 2
+            && neighbourhood.numbers32(c, adjacency).0 == 2
     })
 }
 
@@ -270,8 +370,24 @@ mod tests {
                     let mut c = t;
                     while c < 1 << 26 {
                         for adjacency in [Adjacency::Large, Adjacency::Small] {
-                            let simple = neighbourhood.numbers(c, adjacency) == (1, 1);
+                            let (t, t_bar) = neighbourhood.numbers(c, adjacency);
+                            let simple = (t, t_bar) == (1, 1);
                             assert_eq!(cube.is_simple_for(c, adjacency), simple, "{c:#x}");
+                            assert_eq!(
+                                neighbourhood.is_simple(c as u32, adjacency),
+                                simple,
+                                "{c:#x}"
+                            );
+                            assert_eq!(
+                                neighbourhood.t_above_one(c as u32, adjacency),
+                                t > 1,
+                                "{c:#x}"
+                            );
+                            assert_eq!(
+                                neighbourhood.t_bar_above_one(c as u32, adjacency),
+                                t_bar > 1,
+                                "{c:#x}"
+                            );
                         }
                         c += threads as u128;
                     }
@@ -305,6 +421,45 @@ mod tests {
         assert_eq!(
             (0..121).filter(|&i| junctions[i]).collect::<Vec<_>>(),
             vec![5 * 11 + 5]
+        );
+    }
+}
+
+#[cfg(test)]
+mod timing {
+    use super::*;
+    use crate::cube::Cube;
+
+    /// cargo test --release -- --ignored --nocapture time_3d_tests
+    #[test]
+    #[ignore]
+    fn time_3d_tests() {
+        let cube = Cube::new(3);
+        let neighbourhood = Neighbourhood::new(3);
+        let configs: Vec<u32> = (0..2_000_000u64)
+            .map(|i| (i.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 38) as u32 & ((1 << 26) - 1))
+            .collect();
+        let start = std::time::Instant::now();
+        let a = configs
+            .iter()
+            .filter(|&&c| cube.is_simple(c as u128))
+            .count();
+        let cube_time = start.elapsed();
+        let start = std::time::Instant::now();
+        let b = configs
+            .iter()
+            .filter(|&&c| neighbourhood.count(c, Adjacency::Large) == (1, 1))
+            .count();
+        let numbers_time = start.elapsed();
+        let start = std::time::Instant::now();
+        let c = configs
+            .iter()
+            .filter(|&&c| neighbourhood.is_simple_large(c))
+            .count();
+        let early_time = start.elapsed();
+        assert!(a == b && b == c);
+        println!(
+            "cube {cube_time:?}, numbers {numbers_time:?}, numbers with early exit {early_time:?} for 2e6"
         );
     }
 }

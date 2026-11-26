@@ -73,4 +73,4 @@ The order in which the skeletons examine the points was read in pink26's copy of
 ## Open points
 
 - `measure.branches`: return type (NumPy structured array, dict of arrays, or a small dataclass) and treatment of cycles without end points.
-- Speed in 2D: digitopo is 1.3 to 2.7 times slower than pink26 on 1024 x 1024 images (it is faster in 3D).
+- The sequential skeletons use one core; the parallel skeletons (critical kernels, lot 2) will use all of them.

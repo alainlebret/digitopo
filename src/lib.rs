@@ -28,10 +28,11 @@ mod python;
 /// Adjacency of the object; the background uses the other one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Adjacency {
+    // The discriminants index the tables of `numbers`.
     /// Points touching by a face, an edge or a corner: 8 (2D), 26 (3D), 80 (4D).
-    Large,
+    Large = 0,
     /// Points sharing a face: 4 (2D), 6 (3D), 8 (4D).
-    Small,
+    Small = 1,
 }
 
 impl Adjacency {
@@ -57,13 +58,20 @@ impl Adjacency {
 pub fn simple_points(image: &[bool], shape: &[usize], adjacency: Adjacency) -> Vec<bool> {
     assert_eq!(image.len(), shape.iter().product::<usize>());
     let cube = cube::Cube::new(shape.len());
+    let neighbourhood = (shape.len() == 3).then(|| numbers::Neighbourhood::new(3));
     let padded = grid::Padded::new(image, shape);
     let offsets = padded.offsets();
-    padded
-        .interior()
-        .map(|x| {
-            padded.data[x]
-                && cube.is_simple_for(grid::configuration(&padded.data, x, &offsets), adjacency)
-        })
-        .collect()
+    padded.map(|x| {
+        padded.data[x]
+            && match (shape.len(), &neighbourhood) {
+                (3, Some(n)) => {
+                    n.is_simple(grid::configuration32(&padded.data, x, &offsets), adjacency)
+                }
+                (2, _) => cube.is_simple_for(
+                    grid::configuration32(&padded.data, x, &offsets) as u128,
+                    adjacency,
+                ),
+                _ => cube.is_simple_for(grid::configuration(&padded.data, x, &offsets), adjacency),
+            }
+    })
 }

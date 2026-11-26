@@ -11,24 +11,27 @@
 //! keeps the same capacities and the same insertions, rotations and
 //! deletions (Cormen, Leiserson, Rivest, as in mcrbt.c).
 //!
-//! Ported from pink26's copy of Pink (CeCILL v2.0).
+//! Ported from pink26's copy of Pink (CeCILL v2.0). Pink's keys are
+//! doubles, but the skeletons only store integers computed in int32, so
+//! `i32` keys compare the same way. Links are `u32` indices: a node takes
+//! 24 bytes instead of 48.
 
-const NIL: usize = 0;
+const NIL: u32 = 0;
 const BLACK: bool = false;
 const RED: bool = true;
 
 #[derive(Clone, Copy)]
 struct Node {
-    key: f64,
-    data: usize,
-    left: usize,
-    right: usize,
-    parent: usize,
+    key: i32,
+    data: u32,
+    left: u32,
+    right: u32,
+    parent: u32,
     color: bool,
 }
 
 const EMPTY: Node = Node {
-    key: 0.0,
+    key: 0,
     data: 0,
     left: NIL,
     right: NIL,
@@ -36,10 +39,28 @@ const EMPTY: Node = Node {
     color: BLACK,
 };
 
+/// Nodes indexed by `u32`; node 0 is the sentinel nil.
+struct Arena(Vec<Node>);
+
+impl std::ops::Index<u32> for Arena {
+    type Output = Node;
+    #[inline]
+    fn index(&self, i: u32) -> &Node {
+        &self.0[i as usize]
+    }
+}
+
+impl std::ops::IndexMut<u32> for Arena {
+    #[inline]
+    fn index_mut(&mut self, i: u32) -> &mut Node {
+        &mut self.0[i as usize]
+    }
+}
+
 pub(crate) struct PinkTree {
-    nodes: Vec<Node>, // nodes[0] is the sentinel nil
-    free: Vec<usize>,
-    root: usize,
+    nodes: Arena,
+    free: Vec<u32>,
+    root: u32,
     capacity: usize,
     used: usize,
 }
@@ -48,9 +69,9 @@ impl PinkTree {
     /// Empty tree holding `capacity` elements before its first reallocation.
     pub fn new(capacity: usize) -> Self {
         PinkTree {
-            nodes: vec![EMPTY; capacity + 1],
+            nodes: Arena(vec![EMPTY; capacity + 1]),
             // mcrbt_CreeRbtVide chains elements 1, 2, ..., capacity.
-            free: (1..=capacity).rev().collect(),
+            free: (1..=capacity as u32).rev().collect(),
             root: NIL,
             capacity,
             used: 0,
@@ -61,7 +82,7 @@ impl PinkTree {
         self.root == NIL
     }
 
-    pub fn insert(&mut self, key: f64, data: usize) {
+    pub fn insert(&mut self, key: i32, data: usize) {
         if self.free.is_empty() {
             self.reallocate();
         }
@@ -69,7 +90,7 @@ impl PinkTree {
         let z = self.free.pop().unwrap();
         self.nodes[z] = Node {
             key,
-            data,
+            data: data as u32,
             left: NIL,
             right: NIL,
             parent: NIL,
@@ -96,7 +117,7 @@ impl PinkTree {
         self.insert_fixup(z);
     }
 
-    fn insert_fixup(&mut self, mut x: usize) {
+    fn insert_fixup(&mut self, mut x: u32) {
         while x != self.root && self.nodes[self.parent(x)].color == RED {
             let p = self.parent(x);
             let g = self.parent(p);
@@ -150,7 +171,7 @@ impl PinkTree {
             if x == NIL {
                 continue;
             }
-            larger.insert(self.nodes[x].key, self.nodes[x].data);
+            larger.insert(self.nodes[x].key, self.nodes[x].data as usize);
             // RbtTransRec visits the left subtree before the right one.
             stack.push(self.nodes[x].right);
             stack.push(self.nodes[x].left);
@@ -158,11 +179,11 @@ impl PinkTree {
         *self = larger;
     }
 
-    fn parent(&self, x: usize) -> usize {
+    fn parent(&self, x: u32) -> u32 {
         self.nodes[x].parent
     }
 
-    fn rotate_left(&mut self, x: usize) {
+    fn rotate_left(&mut self, x: u32) {
         let y = self.nodes[x].right;
         self.nodes[x].right = self.nodes[y].left;
         if self.nodes[y].left != NIL {
@@ -182,7 +203,7 @@ impl PinkTree {
         self.nodes[x].parent = y;
     }
 
-    fn rotate_right(&mut self, x: usize) {
+    fn rotate_right(&mut self, x: u32) {
         let y = self.nodes[x].left;
         self.nodes[x].left = self.nodes[y].right;
         if self.nodes[y].right != NIL {
@@ -202,7 +223,7 @@ impl PinkTree {
         self.nodes[x].parent = y;
     }
 
-    fn minimum(&self, mut x: usize) -> usize {
+    fn minimum(&self, mut x: u32) -> u32 {
         while self.nodes[x].left != NIL {
             x = self.nodes[x].left;
         }
@@ -210,7 +231,7 @@ impl PinkTree {
     }
 
     /// Key of the minimum (mcrbt_RbtMinLevel). The tree must not be empty.
-    pub fn min_key(&self) -> f64 {
+    pub fn min_key(&self) -> i32 {
         self.nodes[self.minimum(self.root)].key
     }
 
@@ -233,10 +254,10 @@ impl PinkTree {
         }
         self.free.push(z);
         self.used -= 1;
-        self.nodes[z].data
+        self.nodes[z].data as usize
     }
 
-    fn delete_fixup(&mut self, mut x: usize) {
+    fn delete_fixup(&mut self, mut x: u32) {
         while x != self.root && self.nodes[x].color == BLACK {
             let p = self.parent(x);
             if x == self.nodes[p].left {
@@ -306,7 +327,7 @@ mod tests {
     #[test]
     fn pops_in_key_order_and_equal_keys_in_insertion_order_before_reallocation() {
         let mut tree = PinkTree::new(100);
-        let keys = [5.0, 3.0, 5.0, 1.0, 3.0, 5.0, 2.0];
+        let keys = [5, 3, 5, 1, 3, 5, 2];
         for (i, &k) in keys.iter().enumerate() {
             tree.insert(k, i);
         }
@@ -324,13 +345,13 @@ mod tests {
             state = state
                 .wrapping_mul(6364136223846793005)
                 .wrapping_add(1442695040888963407);
-            tree.insert((state >> 59) as f64, i);
+            tree.insert((state >> 59) as i32, i);
             if i % 3 == 0 {
                 popped.push(tree.min_key());
                 tree.pop_min();
             }
         }
-        let mut last = f64::NEG_INFINITY;
+        let mut last = i32::MIN;
         while !tree.is_empty() {
             let k = tree.min_key();
             assert!(k >= last);

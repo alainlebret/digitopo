@@ -16,11 +16,14 @@ use crate::Adjacency;
 type Mask<'py> = PyReadonlyArrayDyn<'py, bool>;
 type Output<'py, T> = PyResult<Bound<'py, PyArrayDyn<T>>>;
 
-fn read(mask: &Mask<'_>) -> (Vec<bool>, Vec<usize>) {
-    (
-        mask.as_array().iter().copied().collect(),
-        mask.shape().to_vec(),
-    )
+/// Data and shape of an array; C-contiguous arrays (what the package passes)
+/// are read without a copy.
+fn read<'a>(mask: &'a Mask<'_>) -> (std::borrow::Cow<'a, [bool]>, Vec<usize>) {
+    let data = match mask.as_slice() {
+        Ok(slice) => std::borrow::Cow::Borrowed(slice),
+        Err(_) => std::borrow::Cow::Owned(mask.as_array().iter().copied().collect()),
+    };
+    (data, mask.shape().to_vec())
 }
 
 fn adjacency(shape: &[usize], connectivity: u32) -> PyResult<Adjacency> {
@@ -126,8 +129,11 @@ fn skeleton<'py>(
 ) -> Output<'py, bool> {
     let (image, shape) = read(&mask);
     let adjacency = adjacency(&shape, connectivity)?;
-    let priority: Option<Vec<i32>> = priority.map(|p| p.as_array().iter().copied().collect());
-    let inhibit: Option<Vec<bool>> = inhibit.map(|i| read(&i).0);
+    let priority = priority.as_ref().map(|p| match p.as_slice() {
+        Ok(slice) => std::borrow::Cow::Borrowed(slice),
+        Err(_) => std::borrow::Cow::Owned(p.as_array().iter().copied().collect::<Vec<i32>>()),
+    });
+    let inhibit = inhibit.as_ref().map(|i| read(i).0);
     let result = py.detach(|| {
         function(
             &image,

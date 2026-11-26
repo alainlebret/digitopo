@@ -3,10 +3,13 @@
 
 //! Exact squared Euclidean distance to the background.
 //!
-//! Separable lower envelope of parabolas (P. F. Felzenszwalb and
-//! D. P. Huttenlocher, "Distance transforms of sampled functions", Theory of
-//! Computing 8, 2012), which gives the same exact values as Meijster et al.
-//! (2000), used by pink26.
+//! A. Meijster, J. B. T. M. Roerdink, W. H. Hesselink, "A general algorithm
+//! for computing distance transforms in linear time", Mathematical
+//! Morphology and its Applications to Image and Signal Processing, 2000
+//! (the algorithm used by pink26), in integers, one axis after the other.
+//! The lines of an axis are independent and run in parallel.
+
+use rayon::prelude::*;
 
 use crate::grid::Padded;
 
@@ -16,62 +19,122 @@ use crate::grid::Padded;
 /// array is at distance 1. Background points get 0.
 pub fn squared_distance(image: &[bool], shape: &[usize]) -> Vec<i64> {
     let padded = Padded::new(image, shape);
-    const FAR: f64 = 1e30;
-    let mut values: Vec<f64> = padded
-        .data
-        .iter()
-        .map(|&p| if p { FAR } else { 0.0 })
-        .collect();
-    let dim = padded.shape.len();
-    let total = values.len();
-    let mut line = Vec::new();
-    let mut result = Vec::new();
-    for axis in 0..dim {
-        let n = padded.shape[axis];
-        let stride = padded.strides[axis] as usize;
-        // Every line along `axis` starts at an index whose coordinate on `axis` is 0.
-        for start in (0..total).filter(|&i| (i / stride) % n == 0) {
-            line.clear();
-            line.extend((0..n).map(|k| values[start + k * stride]));
-            lower_envelope(&line, &mut result);
-            for (k, &v) in result.iter().enumerate() {
-                values[start + k * stride] = v;
-            }
-        }
-    }
-    padded.crop(&values).into_iter().map(|v| v as i64).collect()
+    let values = squared_distance_padded(&padded);
+    padded.crop(&values).into_iter().map(i64::from).collect()
 }
 
-/// One-dimensional squared distance transform of the sampled function `f`.
-fn lower_envelope(f: &[f64], d: &mut Vec<f64>) {
-    let n = f.len();
-    let mut v = vec![0usize; n]; // abscissas of the parabolas of the envelope
-    let mut z = vec![0f64; n + 1]; // limits between them
-    let mut k = 0;
-    z[0] = f64::NEG_INFINITY;
-    z[1] = f64::INFINITY;
-    for q in 1..n {
-        let intersection = |p: usize| {
-            ((f[q] + (q * q) as f64) - (f[p] + (p * p) as f64)) / (2.0 * (q as f64 - p as f64))
-        };
-        let mut s = intersection(v[k]);
-        while s <= z[k] {
-            k -= 1; // z[0] is minus infinity: the loop stops at k = 0
-            s = intersection(v[k]);
-        }
-        k += 1;
-        v[k] = q;
-        z[k] = s;
-        z[k + 1] = f64::INFINITY;
+/// Squared distance on the padded grid (0 on the padding).
+pub(crate) fn squared_distance_padded(padded: &Padded) -> Vec<i32> {
+    let dim = padded.shape.len();
+    let last = padded.shape[dim - 1];
+    // Last axis: two sweeps give the distance along the row. Every row of the
+    // padded image starts and ends with background, so the values are finite.
+    let mut values: Vec<i64> = vec![0; padded.data.len()];
+    values
+        .par_chunks_mut(last)
+        .zip(padded.data.par_chunks(last))
+        .for_each(|(row, object)| {
+            let mut d = 0i64;
+            for (v, &o) in row.iter_mut().zip(object) {
+                d = if o { d + 1 } else { 0 };
+                *v = d;
+            }
+            let mut d = 0i64;
+            for (v, &o) in row.iter_mut().zip(object).rev() {
+                d = if o { d + 1 } else { 0 };
+                *v = (*v).min(d);
+                *v *= *v;
+            }
+        });
+    // Other axes: lower envelope of the parabolas (x - i)^2 + f(i).
+    for axis in (0..dim - 1).rev() {
+        let n = padded.shape[axis];
+        let stride = padded.strides[axis] as usize;
+        let block = n * stride; // one block holds the `stride` lines of an outer index
+        let lines: Vec<(usize, usize)> = (0..values.len() / block)
+            .flat_map(|outer| (0..stride).map(move |inner| (outer, inner)))
+            .collect();
+        let shared = SharedValues(values.as_mut_ptr());
+        lines.par_chunks(64).for_each_init(
+            || {
+                (
+                    vec![0i64; n],
+                    vec![0i64; n],
+                    vec![0usize; n],
+                    vec![0usize; n],
+                )
+            },
+            |(f, out, s, t), chunk| {
+                for &(outer, inner) in chunk {
+                    let start = outer * block + inner;
+                    // SAFETY: the lines of one axis are disjoint sets of indices.
+                    unsafe {
+                        for k in 0..n {
+                            f[k] = *shared.get(start + k * stride);
+                        }
+                        envelope(f, out, s, t);
+                        for k in 0..n {
+                            *shared.get(start + k * stride) = out[k];
+                        }
+                    }
+                }
+            },
+        );
     }
-    d.clear();
-    let mut k = 0;
-    for q in 0..n {
-        while z[k + 1] < q as f64 {
-            k += 1;
+    values.into_iter().map(|v| v as i32).collect()
+}
+
+/// Raw pointer to the values, shared by the threads that write disjoint lines.
+#[derive(Clone, Copy)]
+struct SharedValues(*mut i64);
+unsafe impl Send for SharedValues {}
+unsafe impl Sync for SharedValues {}
+
+impl SharedValues {
+    /// # Safety
+    /// `i` must be in bounds and written by one thread only.
+    #[allow(clippy::mut_from_ref)]
+    unsafe fn get(&self, i: usize) -> &mut i64 {
+        unsafe { &mut *self.0.add(i) }
+    }
+}
+
+/// Meijster's second phase on one line: out[x] = min_i (x - i)^2 + f[i].
+fn envelope(f: &[i64], out: &mut [i64], s: &mut [usize], t: &mut [usize]) {
+    let n = f.len();
+    let value = |x: usize, i: usize| (x as i64 - i as i64).pow(2) + f[i];
+    // First abscissa where the parabola of u is below the one of i (i < u).
+    let separation = |i: usize, u: usize| {
+        let (i64_, u64_) = (i as i64, u as i64);
+        (u64_ * u64_ - i64_ * i64_ + f[u] - f[i]).div_euclid(2 * (u64_ - i64_))
+    };
+    let mut q = 0usize;
+    s[0] = 0;
+    t[0] = 0;
+    for u in 1..n {
+        while value(t[q], s[q]) > value(t[q], u) {
+            if q == 0 {
+                break;
+            }
+            q -= 1;
         }
-        let p = v[k];
-        d.push((q as f64 - p as f64).powi(2) + f[p]);
+        if value(t[q], s[q]) > value(t[q], u) {
+            // q == 0 and u is better from the start of the line.
+            s[0] = u;
+            continue;
+        }
+        let w = 1 + separation(s[q], u);
+        if w < n as i64 {
+            q += 1;
+            s[q] = u;
+            t[q] = w as usize;
+        }
+    }
+    for x in (0..n).rev() {
+        out[x] = value(x, s[q]);
+        if x == t[q] && q > 0 {
+            q -= 1;
+        }
     }
 }
 

@@ -23,7 +23,7 @@ use std::collections::VecDeque;
 
 use crate::Adjacency;
 use crate::cube::Cube;
-use crate::grid::{Padded, configuration};
+use crate::grid::Padded;
 use crate::numbers::Neighbourhood;
 use crate::pink_rbt::PinkTree;
 
@@ -79,9 +79,8 @@ impl PinkOrder {
     }
 
     /// Pink's typedir2d: code (0..=9) of the background face neighbours.
-    fn direction_2d(&self, f: &[bool], x: usize) -> i64 {
-        let bg = |o: isize| !f[(x as isize + o) as usize];
-        let (n, s, e, o) = (bg(self.north), bg(self.south), bg(self.east), bg(self.west));
+    fn direction_2d(background: &dyn Fn(usize) -> bool) -> i64 {
+        let (n, s, e, o) = (background(0), background(1), background(2), background(3));
         match (n as u8) + (s as u8) + (e as u8) + (o as u8) {
             0 => 9,
             1 if n => 8,
@@ -96,10 +95,9 @@ impl PinkOrder {
     }
 
     /// Pink's typedir3d (NBDIR44): code (0..=44) of the background face neighbours.
-    fn direction_3d(&self, f: &[bool], x: usize) -> i64 {
-        let bg = |o: isize| !f[(x as isize + o) as usize];
-        let (n, s, e, o) = (bg(self.north), bg(self.south), bg(self.east), bg(self.west));
-        let (a, d) = (bg(self.front), bg(self.back));
+    fn direction_3d(background: &dyn Fn(usize) -> bool) -> i64 {
+        let (n, s, e, o) = (background(0), background(1), background(2), background(3));
+        let (a, d) = (background(4), background(5));
         let sum = [n, s, e, o, a, d].iter().filter(|&&v| v).count();
         let code = match sum {
             0 => return 0,
@@ -166,24 +164,41 @@ impl PinkOrder {
         45 - code as i64
     }
 
-    fn direction(&self, f: &[bool], x: usize) -> i64 {
+    /// Pink's code for the background face neighbours given by `background`
+    /// (north, south, east, west, then front and back in 3D).
+    fn direction_from(&self, background: &dyn Fn(usize) -> bool) -> i64 {
         if self.front == 0 {
-            self.direction_2d(f, x)
+            Self::direction_2d(background)
         } else {
-            self.direction_3d(f, x)
+            Self::direction_3d(background)
         }
     }
 }
 
+// Flags of a point of the padded image.
+const OBJECT: u8 = 1;
+const QUEUED: u8 = 2;
+const CONSTRAINT: u8 = 4;
+const INHIBIT: u8 = 8;
+const SECOND: u8 = 16;
+
 /// Inputs shared by the two skeletons, on the padded grid.
 struct Thinning {
+    shape: Vec<usize>,
+    /// Geometry of the padded image (its data is dropped after the flags are built).
     padded: Padded,
-    priority: Vec<i64>,
-    inhibit: Vec<bool>,
+    /// One byte of flags per point of the padded image.
+    flags: Vec<u8>,
+    priority: Vec<i32>,
+    /// Neighbour offsets in the bit order of the cube.
     offsets: Vec<isize>,
     cube: Cube,
     neighbourhood: Neighbourhood,
     order: PinkOrder,
+    /// Pink's direction code for each pattern of background face neighbours
+    /// (bit i of the pattern: face `direction_bits[i]` of the configuration).
+    directions: Vec<i32>,
+    direction_bits: Vec<u32>,
     adjacency: Adjacency,
 }
 
@@ -200,56 +215,123 @@ impl Thinning {
             "skeletons are defined in 2D and 3D"
         );
         let padded = Padded::new(image, shape);
-        let mut padded_priority = vec![0i64; padded.data.len()];
-        let mut padded_inhibit = vec![false; padded.data.len()];
-        let default;
-        let priority: Vec<i64> = match priority {
-            Some(p) => p.iter().map(|&v| v as i64).collect(),
-            None => {
-                default = crate::distance::squared_distance(image, shape);
-                default
+        assert!(padded.data.len() < u32::MAX as usize, "image too large");
+        let mut flags: Vec<u8> = padded.data.iter().map(|&p| p as u8).collect();
+        let priority = match priority {
+            Some(p) => {
+                let mut padded_priority = vec![0i32; padded.data.len()];
+                let width = padded.width();
+                for (row, start) in padded.row_starts().enumerate() {
+                    padded_priority[start..start + width]
+                        .copy_from_slice(&p[row * width..(row + 1) * width]);
+                }
+                padded_priority
             }
+            None => crate::distance::squared_distance_padded(&padded),
         };
-        for (i, x) in padded.interior().enumerate() {
-            padded_priority[x] = priority[i];
-            padded_inhibit[x] = inhibit.is_some_and(|inhibit| inhibit[i]);
+        if let Some(inhibit) = inhibit {
+            for (i, x) in padded.interior().enumerate() {
+                if inhibit[i] {
+                    flags[x] |= INHIBIT;
+                }
+            }
         }
         let offsets = padded.offsets();
         let order = PinkOrder::new(&padded.strides);
+        // Bits of the configuration that hold the six (four) face neighbours,
+        // in typedir's order: north, south, east, west, front, back.
+        let mut face_offsets = vec![order.north, order.south, order.east, order.west];
+        if shape.len() == 3 {
+            face_offsets.extend([order.front, order.back]);
+        }
+        let direction_bits: Vec<u32> = face_offsets
+            .iter()
+            .map(|o| offsets.iter().position(|q| q == o).unwrap() as u32)
+            .collect();
+        let directions = (0..1usize << face_offsets.len())
+            .map(|pattern| {
+                let background = |i: usize| pattern >> i & 1 == 1;
+                order.direction_from(&background) as i32
+            })
+            .collect();
+        let mut padded = padded;
+        padded.data = Vec::new();
         Thinning {
+            shape: padded.shape.clone(),
+            padded,
             cube: Cube::new(shape.len()),
             neighbourhood: Neighbourhood::new(shape.len()),
-            padded,
-            priority: padded_priority,
-            inhibit: padded_inhibit,
+            flags,
+            priority,
             offsets,
             order,
+            directions,
+            direction_bits,
             adjacency,
         }
     }
 
-    fn config(&self, x: usize) -> u128 {
-        configuration(&self.padded.data, x, &self.offsets)
+    #[inline]
+    fn object(&self, x: usize) -> bool {
+        self.flags[x] & OBJECT != 0
     }
 
-    fn is_simple(&self, x: usize) -> bool {
-        self.cube.is_simple_for(self.config(x), self.adjacency)
+    #[inline]
+    fn config(&self, x: usize) -> u32 {
+        let mut bits = 0u32;
+        for (bit, &offset) in self.offsets.iter().enumerate() {
+            bits |= ((self.flags[(x as isize + offset) as usize] & OBJECT) as u32) << bit;
+        }
+        bits
     }
 
-    fn numbers(&self, x: usize) -> (u8, u8) {
-        self.neighbourhood.numbers(self.config(x), self.adjacency)
+    #[inline]
+    fn is_simple(&self, config: u32) -> bool {
+        if self.shape.len() == 3 {
+            self.neighbourhood.is_simple(config, self.adjacency)
+        } else {
+            self.cube.is_simple_for(config as u128, self.adjacency) // table of 256
+        }
+    }
+
+    #[inline]
+    fn t_above_one(&self, config: u32) -> bool {
+        if self.shape.len() == 2 {
+            self.neighbourhood.numbers32(config, self.adjacency).0 > 1 // table of 256
+        } else {
+            self.neighbourhood.t_above_one(config, self.adjacency)
+        }
+    }
+
+    #[inline]
+    fn t_bar_above_one(&self, config: u32) -> bool {
+        if self.shape.len() == 2 {
+            self.neighbourhood.numbers32(config, self.adjacency).1 > 1
+        } else {
+            self.neighbourhood.t_bar_above_one(config, self.adjacency)
+        }
+    }
+
+    /// Pink's typedir, read on the configuration.
+    #[inline]
+    fn direction(&self, config: u32) -> i32 {
+        let mut pattern = 0usize;
+        for (i, &bit) in self.direction_bits.iter().enumerate() {
+            pattern |= ((((config >> bit) & 1) ^ 1) as usize) << i;
+        }
+        self.directions[pattern]
     }
 
     fn has_background_neighbour(&self, x: usize, offsets: &[isize]) -> bool {
         offsets
             .iter()
-            .any(|&o| !self.padded.data[(x as isize + o) as usize])
+            .any(|&o| self.flags[(x as isize + o) as usize] & OBJECT == 0)
     }
 
     /// Initial capacity of Pink's tree: 2 rs + 2 cs (+ 2 ds), or the faces
     /// of the image in 3D for the ultimate skeleton.
     fn capacity(&self, ultimate: bool) -> usize {
-        let shape = &self.padded.shape;
+        let shape = &self.shape;
         let (rs, cs) = (shape[shape.len() - 1], shape[shape.len() - 2]);
         match (shape.len(), ultimate) {
             (2, _) => 2 * rs + 2 * cs,
@@ -259,7 +341,7 @@ impl Thinning {
     }
 
     fn result(&self) -> Vec<bool> {
-        self.padded.crop(&self.padded.data)
+        self.padded.map(|x| self.flags[x] & OBJECT != 0)
     }
 }
 
@@ -272,27 +354,26 @@ pub fn ultimate_skeleton(
     inhibit: Option<&[bool]>,
 ) -> Vec<bool> {
     let mut t = Thinning::new(image, shape, adjacency, priority, inhibit);
-    let size = t.padded.data.len();
-    let mut queued = vec![false; size];
+    let size = t.flags.len();
     let mut queue = PinkTree::new(t.capacity(true));
     // The border test uses all the neighbours (bordext8, bordext26), whatever the adjacency.
     let all = t.order.all.clone();
     for x in 0..size {
-        if t.padded.data[x] && !t.inhibit[x] && t.has_background_neighbour(x, &all) {
-            queue.insert(t.priority[x] as f64, x);
-            queued[x] = true;
+        if t.flags[x] & (OBJECT | INHIBIT) == OBJECT && t.has_background_neighbour(x, &all) {
+            queue.insert(t.priority[x], x);
+            t.flags[x] |= QUEUED;
         }
     }
     while !queue.is_empty() {
         let x = queue.pop_min();
-        queued[x] = false;
-        if t.is_simple(x) {
-            t.padded.data[x] = false;
+        t.flags[x] &= !QUEUED;
+        if t.is_simple(t.config(x)) {
+            t.flags[x] &= !OBJECT;
             for &o in &all {
                 let y = (x as isize + o) as usize;
-                if t.padded.data[y] && !t.inhibit[y] && !queued[y] {
-                    queue.insert(t.priority[y] as f64, y);
-                    queued[y] = true;
+                if t.flags[y] & (OBJECT | INHIBIT | QUEUED) == OBJECT {
+                    queue.insert(t.priority[y], y);
+                    t.flags[y] |= QUEUED;
                 }
             }
         }
@@ -312,13 +393,12 @@ pub fn curvilinear_skeleton(
     inhibit: Option<&[bool]>,
 ) -> Vec<bool> {
     let mut t = Thinning::new(image, shape, adjacency, priority, inhibit);
-    let size = t.padded.data.len();
+    let size = t.flags.len();
     let three_d = shape.len() == 3;
     let factor: i32 = if three_d { 30 } else { 10 };
-    let mut constraint = t.inhibit.clone();
     for x in 0..size {
-        if t.padded.data[x] && t.numbers(x).0 > 1 {
-            constraint[x] = true;
+        if t.flags[x] & INHIBIT != 0 || (t.object(x) && t.t_above_one(t.config(x))) {
+            t.flags[x] |= CONSTRAINT;
         }
     }
     // Neighbours visited after a removal, and the border test: face
@@ -327,16 +407,13 @@ pub fn curvilinear_skeleton(
         Adjacency::Large => t.order.all.clone(),
         Adjacency::Small => t.order.faces.clone(),
     };
-    // Pink computes the key in int32 and stores it as a double.
-    let key = |t: &Thinning, x: usize| {
-        (t.priority[x] as i32 * factor + t.order.direction(&t.padded.data, x) as i32) as f64
-    };
-    let mut queued = vec![false; size];
+    // Pink computes the key in int32 (and stores it as a double).
+    let key = |t: &Thinning, x: usize, config: u32| t.priority[x] * factor + t.direction(config);
     let mut queue = PinkTree::new(t.capacity(false));
     for x in 0..size {
-        if t.padded.data[x] && t.has_background_neighbour(x, &visited) {
-            queue.insert(key(&t, x), x);
-            queued[x] = true;
+        if t.object(x) && t.has_background_neighbour(x, &visited) {
+            queue.insert(key(&t, x, t.config(x)), x);
+            t.flags[x] |= QUEUED;
         }
     }
 
@@ -344,22 +421,23 @@ pub fn curvilinear_skeleton(
         // lskelcurv3d, 26-connectivity: one point at a time.
         while !queue.is_empty() {
             let x = queue.pop_min();
-            queued[x] = false;
-            if constraint[x] || !t.is_simple(x) {
+            t.flags[x] &= !QUEUED;
+            if t.flags[x] & CONSTRAINT != 0 || !t.is_simple(t.config(x)) {
                 continue;
             }
-            t.padded.data[x] = false;
+            t.flags[x] &= !OBJECT;
             for &o in &visited {
                 let y = (x as isize + o) as usize;
-                if !t.padded.data[y] {
+                if !t.object(y) {
                     continue;
                 }
-                if !constraint[y] && t.numbers(y).0 > 1 {
-                    constraint[y] = true;
+                let config = t.config(y);
+                if t.flags[y] & CONSTRAINT == 0 && t.t_above_one(config) {
+                    t.flags[y] |= CONSTRAINT;
                 }
-                if !constraint[y] && !queued[y] {
-                    queue.insert(key(&t, y), y);
-                    queued[y] = true;
+                if t.flags[y] & (CONSTRAINT | QUEUED) == 0 {
+                    queue.insert(key(&t, y, config), y);
+                    t.flags[y] |= QUEUED;
                 }
             }
         }
@@ -368,41 +446,45 @@ pub fn curvilinear_skeleton(
 
     // lskelcurv (2D) and lskelcurv3d with 6-connectivity: batches of equal key / 10.
     // In 2D the new constraints are read on T bar, in 3D on T (as in Pink).
-    let mut in_second = vec![false; size];
     let mut first = VecDeque::new();
     let mut second = VecDeque::new();
     while !queue.is_empty() {
-        let level = (queue.min_key() as i32) / 10;
-        while !queue.is_empty() && (queue.min_key() as i32) / 10 == level {
+        let level = queue.min_key() / 10;
+        while !queue.is_empty() && queue.min_key() / 10 == level {
             first.push_back(queue.pop_min());
         }
         while let Some(x) = first.pop_front() {
-            queued[x] = false;
-            if constraint[x] || !t.is_simple(x) {
+            t.flags[x] &= !QUEUED;
+            if t.flags[x] & CONSTRAINT != 0 || !t.is_simple(t.config(x)) {
                 continue;
             }
-            t.padded.data[x] = false;
+            t.flags[x] &= !OBJECT;
             for &o in &visited {
                 let y = (x as isize + o) as usize;
-                if !t.padded.data[y] {
+                if !t.object(y) {
                     continue;
                 }
-                if !in_second[y] {
+                if t.flags[y] & SECOND == 0 {
                     second.push_back(y);
-                    in_second[y] = true;
+                    t.flags[y] |= SECOND;
                 }
-                if !constraint[y] && !queued[y] {
-                    queue.insert(key(&t, y), y);
-                    queued[y] = true;
+                if t.flags[y] & (CONSTRAINT | QUEUED) == 0 {
+                    queue.insert(key(&t, y, t.config(y)), y);
+                    t.flags[y] |= QUEUED;
                 }
             }
         }
         while let Some(x) = second.pop_front() {
-            in_second[x] = false;
-            if !constraint[x] {
-                let (number, number_bar) = t.numbers(x);
-                if (if three_d { number } else { number_bar }) > 1 {
-                    constraint[x] = true;
+            t.flags[x] &= !SECOND;
+            if t.flags[x] & CONSTRAINT == 0 {
+                let config = t.config(x);
+                let above = if three_d {
+                    t.t_above_one(config)
+                } else {
+                    t.t_bar_above_one(config)
+                };
+                if above {
+                    t.flags[x] |= CONSTRAINT;
                 }
             }
         }
