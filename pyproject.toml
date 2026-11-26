@@ -1,0 +1,24 @@
+[build-system]
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[project]
+name = "digitopo"
+version = "0.0.1"
+description = "Digital topology operators (simple points, homotopic thinning) in 2D, 3D and 4D, in Rust"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.24"]
+license = "CECILL-2.1"
+license-files = ["LICENSE", "LICENCE-fr"]
+
+[project.optional-dependencies]
+test = ["pytest", "hypothesis", "scipy"]
+
+[tool.maturin]
+python-source = "python"
+module-name = "digitopo._core"
+features = ["python"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests/python"]
