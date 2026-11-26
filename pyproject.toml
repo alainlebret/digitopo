@@ -13,7 +13,7 @@ license = "CECILL-2.1"
 license-files = ["LICENSE", "LICENCE-fr"]
 
 [project.optional-dependencies]
-test = ["pytest", "hypothesis", "scipy"]
+test = ["pytest", "hypothesis", "scipy", "scikit-image"]
 
 [tool.maturin]
 python-source = "python"

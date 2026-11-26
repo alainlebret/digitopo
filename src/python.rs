@@ -1,67 +1,196 @@
 // SPDX-License-Identifier: CECILL-2.1
 // Copyright (c) 2026 Alain Lebret. Distributed under the CeCILL v2.1 licence (see LICENSE).
 
-//! Python extension `digitopo._core`: NumPy boolean arrays in, NumPy boolean arrays out.
+//! Python extension `digitopo._core`.
+//!
+//! The functions are private (leading underscore): the Python package checks
+//! the arguments (dtype, dimension, connectivity, shapes) and converts the
+//! priority before calling them.
 
 use numpy::{PyArray1, PyArrayDyn, PyArrayMethods, PyReadonlyArrayDyn, PyUntypedArrayMethods};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
-/// Copies an array in C order and checks its dimension.
-fn read(mask: &PyReadonlyArrayDyn<'_, bool>) -> PyResult<(Vec<bool>, Vec<usize>)> {
-    let shape = mask.shape().to_vec();
-    if !(2..=4).contains(&shape.len()) {
-        return Err(PyValueError::new_err("expected a 2D, 3D or 4D boolean array"));
-    }
-    Ok((mask.as_array().iter().copied().collect(), shape))
+use crate::Adjacency;
+
+type Mask<'py> = PyReadonlyArrayDyn<'py, bool>;
+type Output<'py, T> = PyResult<Bound<'py, PyArrayDyn<T>>>;
+
+fn read(mask: &Mask<'_>) -> (Vec<bool>, Vec<usize>) {
+    (
+        mask.as_array().iter().copied().collect(),
+        mask.shape().to_vec(),
+    )
 }
 
-fn write<'py>(py: Python<'py>, data: Vec<bool>, shape: &[usize]) -> PyResult<Bound<'py, PyArrayDyn<bool>>> {
+fn adjacency(shape: &[usize], connectivity: u32) -> PyResult<Adjacency> {
+    Adjacency::from_connectivity(shape.len(), connectivity).ok_or_else(|| {
+        PyValueError::new_err(format!(
+            "connectivity {connectivity} is not defined in {}D",
+            shape.len()
+        ))
+    })
+}
+
+fn write<'py, T: numpy::Element>(py: Python<'py>, data: Vec<T>, shape: &[usize]) -> Output<'py, T> {
     PyArray1::from_vec(py, data).reshape(shape)
 }
 
-/// Boolean mask of the simple points of `mask`.
-#[pyfunction]
-fn simple_points<'py>(py: Python<'py>, mask: PyReadonlyArrayDyn<'py, bool>) -> PyResult<Bound<'py, PyArrayDyn<bool>>> {
-    let (image, shape) = read(&mask)?;
-    let result = py.detach(|| crate::simple_points(&image, &shape));
-    write(py, result, &shape)
-}
-
-/// Sequential homotopic thinning; points set in `keep` are never removed.
-#[pyfunction]
-#[pyo3(signature = (mask, keep=None))]
-fn thin<'py>(
+/// Runs `function(image, shape, adjacency)` without the GIL and returns an array.
+fn per_point<'py, T: numpy::Element + Send>(
     py: Python<'py>,
-    mask: PyReadonlyArrayDyn<'py, bool>,
-    keep: Option<PyReadonlyArrayDyn<'py, bool>>,
-) -> PyResult<Bound<'py, PyArrayDyn<bool>>> {
-    let (image, shape) = read(&mask)?;
-    let keep = match keep {
-        Some(keep) => {
-            let (data, keep_shape) = read(&keep)?;
-            if keep_shape != shape {
-                return Err(PyValueError::new_err("keep must have the shape of mask"));
-            }
-            Some(data)
-        }
-        None => None,
-    };
-    let result = py.detach(|| crate::thin(&image, &shape, keep.as_deref()));
+    mask: Mask<'py>,
+    connectivity: u32,
+    function: fn(&[bool], &[usize], Adjacency) -> Vec<T>,
+) -> Output<'py, T> {
+    let (image, shape) = read(&mask);
+    let adjacency = adjacency(&shape, connectivity)?;
+    let result = py.detach(|| function(&image, &shape, adjacency));
     write(py, result, &shape)
 }
 
-/// Euler characteristic of the union of the closed pixels (voxels) of `mask`.
 #[pyfunction]
-fn euler_characteristic(mask: PyReadonlyArrayDyn<'_, bool>) -> PyResult<i64> {
-    let (image, shape) = read(&mask)?;
-    Ok(crate::euler_characteristic(&image, &shape))
+fn _simple_points<'py>(py: Python<'py>, mask: Mask<'py>, connectivity: u32) -> Output<'py, bool> {
+    per_point(py, mask, connectivity, crate::simple_points)
+}
+
+#[pyfunction]
+fn _point_types<'py>(py: Python<'py>, mask: Mask<'py>, connectivity: u32) -> Output<'py, u8> {
+    per_point(py, mask, connectivity, crate::numbers::point_types)
+}
+
+#[pyfunction]
+fn _end_points<'py>(py: Python<'py>, mask: Mask<'py>, connectivity: u32) -> Output<'py, bool> {
+    per_point(py, mask, connectivity, crate::numbers::end_points)
+}
+
+#[pyfunction]
+fn _curve_points<'py>(py: Python<'py>, mask: Mask<'py>, connectivity: u32) -> Output<'py, bool> {
+    per_point(py, mask, connectivity, crate::numbers::curve_points)
+}
+
+#[pyfunction]
+fn _junction_points<'py>(py: Python<'py>, mask: Mask<'py>, connectivity: u32) -> Output<'py, bool> {
+    per_point(py, mask, connectivity, crate::numbers::junction_points)
+}
+
+#[pyfunction]
+fn _topological_numbers<'py>(
+    py: Python<'py>,
+    mask: Mask<'py>,
+    connectivity: u32,
+) -> PyResult<(Bound<'py, PyArrayDyn<u8>>, Bound<'py, PyArrayDyn<u8>>)> {
+    let (image, shape) = read(&mask);
+    let adjacency = adjacency(&shape, connectivity)?;
+    let (t, t_bar) = py.detach(|| crate::numbers::topological_numbers(&image, &shape, adjacency));
+    Ok((write(py, t, &shape)?, write(py, t_bar, &shape)?))
+}
+
+#[pyfunction]
+fn _point_classes_3d<'py>(py: Python<'py>, mask: Mask<'py>) -> Output<'py, u8> {
+    let (image, shape) = read(&mask);
+    let result = py.detach(|| crate::numbers::point_classes_3d(&image, &shape));
+    write(py, result, &shape)
+}
+
+#[pyfunction]
+fn _euler_characteristic(py: Python<'_>, mask: Mask<'_>, connectivity: u32) -> PyResult<i64> {
+    let (image, shape) = read(&mask);
+    let adjacency = adjacency(&shape, connectivity)?;
+    Ok(py.detach(|| crate::euler::euler_characteristic(&image, &shape, adjacency)))
+}
+
+#[pyfunction]
+fn _topology(py: Python<'_>, mask: Mask<'_>, connectivity: u32) -> PyResult<(i64, i64, i64, i64)> {
+    let (image, shape) = read(&mask);
+    let adjacency = adjacency(&shape, connectivity)?;
+    Ok(py.detach(|| crate::euler::topology(&image, &shape, adjacency)))
+}
+
+#[pyfunction]
+fn _squared_distance<'py>(py: Python<'py>, mask: Mask<'py>) -> Output<'py, i64> {
+    let (image, shape) = read(&mask);
+    let result = py.detach(|| crate::distance::squared_distance(&image, &shape));
+    write(py, result, &shape)
+}
+
+type Skeleton = fn(&[bool], &[usize], Adjacency, Option<&[i32]>, Option<&[bool]>) -> Vec<bool>;
+
+fn skeleton<'py>(
+    py: Python<'py>,
+    function: Skeleton,
+    mask: Mask<'py>,
+    connectivity: u32,
+    priority: Option<PyReadonlyArrayDyn<'py, i32>>,
+    inhibit: Option<Mask<'py>>,
+) -> Output<'py, bool> {
+    let (image, shape) = read(&mask);
+    let adjacency = adjacency(&shape, connectivity)?;
+    let priority: Option<Vec<i32>> = priority.map(|p| p.as_array().iter().copied().collect());
+    let inhibit: Option<Vec<bool>> = inhibit.map(|i| read(&i).0);
+    let result = py.detach(|| {
+        function(
+            &image,
+            &shape,
+            adjacency,
+            priority.as_deref(),
+            inhibit.as_deref(),
+        )
+    });
+    write(py, result, &shape)
+}
+
+#[pyfunction]
+#[pyo3(signature = (mask, connectivity, priority=None, inhibit=None))]
+fn _ultimate_skeleton<'py>(
+    py: Python<'py>,
+    mask: Mask<'py>,
+    connectivity: u32,
+    priority: Option<PyReadonlyArrayDyn<'py, i32>>,
+    inhibit: Option<Mask<'py>>,
+) -> Output<'py, bool> {
+    skeleton(
+        py,
+        crate::skeleton::ultimate_skeleton,
+        mask,
+        connectivity,
+        priority,
+        inhibit,
+    )
+}
+
+#[pyfunction]
+#[pyo3(signature = (mask, connectivity, priority=None, inhibit=None))]
+fn _curvilinear_skeleton<'py>(
+    py: Python<'py>,
+    mask: Mask<'py>,
+    connectivity: u32,
+    priority: Option<PyReadonlyArrayDyn<'py, i32>>,
+    inhibit: Option<Mask<'py>>,
+) -> Output<'py, bool> {
+    skeleton(
+        py,
+        crate::skeleton::curvilinear_skeleton,
+        mask,
+        connectivity,
+        priority,
+        inhibit,
+    )
 }
 
 #[pymodule]
 fn _core(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_function(wrap_pyfunction!(simple_points, module)?)?;
-    module.add_function(wrap_pyfunction!(thin, module)?)?;
-    module.add_function(wrap_pyfunction!(euler_characteristic, module)?)?;
+    module.add_function(wrap_pyfunction!(_simple_points, module)?)?;
+    module.add_function(wrap_pyfunction!(_topological_numbers, module)?)?;
+    module.add_function(wrap_pyfunction!(_point_types, module)?)?;
+    module.add_function(wrap_pyfunction!(_point_classes_3d, module)?)?;
+    module.add_function(wrap_pyfunction!(_end_points, module)?)?;
+    module.add_function(wrap_pyfunction!(_curve_points, module)?)?;
+    module.add_function(wrap_pyfunction!(_junction_points, module)?)?;
+    module.add_function(wrap_pyfunction!(_euler_characteristic, module)?)?;
+    module.add_function(wrap_pyfunction!(_topology, module)?)?;
+    module.add_function(wrap_pyfunction!(_squared_distance, module)?)?;
+    module.add_function(wrap_pyfunction!(_ultimate_skeleton, module)?)?;
+    module.add_function(wrap_pyfunction!(_curvilinear_skeleton, module)?)?;
     Ok(())
 }
