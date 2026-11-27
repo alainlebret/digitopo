@@ -76,6 +76,20 @@ def topological_watershed(image: ArrayLike, connectivity: int) -> np.ndarray:
     On a plateau, the place of a crest line depends on the order in which
     the points are visited (Pink's order).
 
+    Parameters
+    ----------
+    image : array_like
+        2D or 3D ``uint8`` array (any other dtype raises ``TypeError``).
+    connectivity : int
+        Connectivity of the minima and basins: 4 or 8 in 2D, 6, 18 or 26 in 3D.
+
+    Returns
+    -------
+    numpy.ndarray
+        New ``uint8`` array with the shape of ``image``.
+
+    Examples
+    --------
     >>> import numpy as np, digitopo
     >>> image = np.array([[0, 50, 100, 200, 100, 50, 0],
     ...                   [0, 50, 100, 200, 100, 50, 0]], dtype=np.uint8)
@@ -95,6 +109,23 @@ def watershed_lines(image: ArrayLike, markers: ArrayLike, connectivity: int) -> 
     imposed at level 0, so two markers joined through points at 0 form one
     region, with no line between them.
 
+    Parameters
+    ----------
+    image : array_like
+        2D or 3D ``uint8`` array.
+    markers : array_like
+        ``bool`` or ``uint8`` array of the shape of ``image``; every nonzero
+        point is a marker. At least one marker is required.
+    connectivity : int
+        As for :func:`topological_watershed`.
+
+    Returns
+    -------
+    numpy.ndarray
+        New ``bool`` array: ``True`` on the lines, ``False`` in the basins.
+
+    Examples
+    --------
     >>> import numpy as np, digitopo
     >>> image = np.array([[0, 50, 100, 200, 100, 50, 0],
     ...                   [0, 50, 100, 200, 100, 50, 0]], dtype=np.uint8)

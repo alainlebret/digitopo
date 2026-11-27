@@ -27,6 +27,16 @@ classifiers = [
 
 [project.optional-dependencies]
 test = ["pytest", "hypothesis", "scipy", "scikit-image"]
+docs = [
+    "mkdocs>=1.6,<2",
+    "mkdocs-material>=9.5",
+    "mkdocstrings[python]>=1.0",
+    "mkdocstrings-python>=2.0",
+    "pymdown-extensions>=10",
+    "matplotlib>=3.8",
+    "ruff",
+    "scikit-image>=0.22",
+]
 
 [tool.maturin]
 python-source = "python"

@@ -40,7 +40,7 @@ from digitopo._checks import prepare_image
 from digitopo.skeleton import ultimate_skeleton
 from digitopo.topology import end_points
 
-__all__ = ["BranchKind", "Branches", "branches"]
+__all__ = ["BranchKind", "Branches", "branches", "prune"]
 
 
 class BranchKind(enum.IntEnum):
@@ -170,3 +170,67 @@ def branches(
     return Branches(
         start=start, end=end, length=lengths, kind=kinds, paths=paths, labels=labels, skeleton=binary
     )
+
+
+def prune(
+    skeleton: ArrayLike,
+    connectivity: int,
+    min_length: float,
+    spacing: ArrayLike | None = None,
+    thin: bool = True,
+) -> np.ndarray:
+    """Remove the short terminal branches (spurs) of a skeleton.
+
+    One pass: every TERMINAL branch shorter than ``min_length`` (in the
+    units of ``spacing``) loses its points, except its junction point. The
+    other branches are kept: removing an ISOLATED branch would delete an
+    object, an INTERNAL or CYCLE branch would cut the network or open a
+    cycle. The topology of the skeleton therefore does not change. Small
+    noise on the boundary of an object gives such spurs; a branch that
+    becomes terminal after a pass can be removed by calling ``prune`` again.
+
+    With ``thin=True`` (the default), the junction point of an 8-connected
+    line is simple and the thinning removes it first: the junction moves
+    one pixel into the spur, and a bump of one pixel remains after pruning.
+
+    Parameters
+    ----------
+    skeleton : array_like
+        2D or 3D thin skeleton (``bool`` or integers).
+    connectivity : int
+        4 or 8 in 2D, 6 or 26 in 3D, as for :func:`branches`.
+    min_length : float
+        Terminal branches strictly shorter than this length are removed.
+    spacing : array_like, optional
+        Physical size of a step along each axis, as for :func:`branches`.
+    thin : bool, default True
+        As for :func:`branches`: thin the skeleton first.
+
+    Returns
+    -------
+    numpy.ndarray
+        New ``bool`` array: the (thinned) skeleton without its short spurs.
+
+    Examples
+    --------
+    A segment of 21 pixels with a spur of 2 pixels in its middle:
+
+    >>> import numpy as np, digitopo
+    >>> skeleton = np.zeros((9, 25), dtype=bool)
+    >>> skeleton[5, 2:23] = True
+    >>> skeleton[3:5, 12] = True
+    >>> pruned = digitopo.measure.prune(skeleton, 8, min_length=3)
+    >>> int(skeleton.sum()), int(pruned.sum())
+    (23, 21)
+    >>> len(digitopo.measure.branches(pruned, 8))
+    1
+    """
+    if not np.isfinite(min_length) or min_length < 0:
+        raise ValueError(f"min_length must be a non-negative finite number, got {min_length}")
+    measured = branches(skeleton, connectivity, spacing, thin)
+    result = measured.skeleton.copy()
+    for path, length, kind in zip(measured.paths, measured.length, measured.kind):
+        if kind == BranchKind.TERMINAL and length < min_length:
+            # The path runs from the end point to the junction: keep the junction.
+            result[tuple(path[:-1].T)] = False
+    return result

@@ -18,22 +18,20 @@ function).
 
 Words used by the docstrings
 ----------------------------
-destructible point
-    A point ``p`` that is simple in the section of level ``F(p)``: it can
-    leave that section without changing its topology. Lowering ``p`` to the
-    largest value of its neighbours below ``F(p)`` keeps the topology of
-    every section.
-constructible point
-    The dual: a point that can join the section above it without changing
-    its topology. Raising it to the smallest value of its neighbours above
-    ``F(p)`` keeps the topology of every section.
-lambda-destructible point
-    A destructible point, or a *peak* (no neighbour at its level or above)
-    at most ``lambda`` above its highest lower neighbour, or a *pass*
-    between ``k >= 2`` lower regions of its neighbourhood of which at least
-    ``k - 1`` lie entirely at most ``lambda`` below it. Lowering such a
-    point may merge minima or erase a peak of contrast at most ``lambda``:
-    the topology changes, but only by details of small contrast.
+* **destructible point**: a point ``p`` that is simple in the section of
+  level ``F(p)``: it can leave that section without changing its topology.
+  Lowering ``p`` to the largest value of its neighbours below ``F(p)``
+  keeps the topology of every section.
+* **constructible point**: the dual, a point that can join the section above
+  it without changing its topology. Raising it to the smallest value of its
+  neighbours above ``F(p)`` keeps the topology of every section.
+* **lambda-destructible point**: a destructible point, or a *peak* (no
+  neighbour at its level or above) at most ``lambda`` above its highest
+  lower neighbour, or a *pass* between ``k >= 2`` lower regions of its
+  neighbourhood of which at least ``k - 1`` lie entirely at most ``lambda``
+  below it. Lowering such a point may merge minima or erase a peak of
+  contrast at most ``lambda``: the topology changes, but only by details of
+  small contrast.
 
 Connectivity
 ------------

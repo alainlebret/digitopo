@@ -1,0 +1,112 @@
+# Documentation of digitopo. Build with:
+#     pip install ".[docs]"
+#     mkdocs build --strict        # or: mkdocs serve
+# The figures are made by the scripts of docs/examples/scripts/ (run them
+# from the repository root); the pages include these scripts with
+# pymdownx.snippets, so the code shown is the code that made the figures.
+site_name: digitopo
+site_description: Digital topology operators for binary and grey-level images, in Rust with a NumPy interface
+copyright: digitopo is distributed under the CeCILL v2.1 licence. Based on the work of Gilles Bertrand and Michel Couprie and on Pink.
+
+theme:
+  name: material
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: blue grey
+      accent: blue
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: blue grey
+      accent: blue
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+  features:
+    - content.code.copy
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - search.highlight
+    - toc.follow
+
+# The griffe extension is code for the build, not a page.
+exclude_docs: |
+  extensions/
+
+nav:
+  - Home: index.md
+  - Concepts: concepts.md
+  - Examples:
+      - Skeletons: examples/skeletons.md
+      - Branches and spurs: examples/branches.md
+      - Watershed: examples/watershed.md
+      - Grey-level operators: examples/grayscale.md
+      - Evaluating a segmentation: examples/evaluation.md
+      - Distance maps: examples/distance-maps.md
+      - Pink PGM files: examples/pgm-files.md
+  - API reference:
+      - reference.md
+      - digitopo.topology: api/topology.md
+      - digitopo.skeleton: api/skeleton.md
+      - digitopo.watershed: api/watershed.md
+      - digitopo.grayscale: api/grayscale.md
+      - digitopo.distance: api/distance.md
+      - digitopo.io: api/io.md
+      - digitopo.evaluation: api/evaluation.md
+      - digitopo.measure: api/measure.md
+  - Correspondence with pink26: pink26.md
+  - Design of the API: API.md
+  - Releasing: RELEASING.md
+  - Changelog: changelog.md
+
+plugins:
+  - search
+  - mkdocstrings:
+      default_handler: python
+      handlers:
+        python:
+          paths: [python]
+          options:
+            # Renders the Sphinx roles and reST directives of the docstrings.
+            extensions:
+              - docs/extensions/griffe_rst.py:RstToMarkdown
+            docstring_style: numpy
+            filters: public            # the members listed in __all__
+            members_order: source
+            show_root_heading: true
+            show_root_full_path: true
+            show_source: false
+            show_signature: true
+            show_signature_annotations: true
+            separate_signature: true
+            show_symbol_type_heading: true
+            show_symbol_type_toc: true
+            show_submodules: false
+            heading_level: 1
+
+markdown_extensions:
+  - abbr
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.arithmatex:
+      generic: true
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.superfences
+  - pymdownx.snippets:
+      base_path: ["."]
+      check_paths: true
+
+extra_javascript:
+  - javascripts/mathjax.js
+  - https://unpkg.com/mathjax@3.2.2/es5/tex-mml-chtml.js

@@ -116,7 +116,32 @@ class Topology(NamedTuple):
 def topological_numbers(image: ArrayLike, connectivity: int) -> tuple[np.ndarray, np.ndarray]:
     """Compute the topological numbers T and T̄ of every point, object or background.
 
-    Returns two new ``uint8`` arrays with the shape of ``image``.
+    T counts the pieces of the object around the point that touch it, T̄ the
+    same for the background (see the module documentation).
+
+    Parameters
+    ----------
+    image : array_like
+        2D array ``(rows, columns)`` or 3D array ``(depth, rows, columns)``
+        of ``bool`` or integers. Any nonzero value is an object point; the
+        outside of the array is background.
+    connectivity : int
+        Connectivity of the object: 4 or 8 in 2D, 6 or 26 in 3D. No default
+        (the choice changes the result); 18 is refused. The background uses
+        the other one.
+
+    Returns
+    -------
+    t, t_bar : tuple of numpy.ndarray
+        Two new ``uint8`` arrays with the shape of ``image``.
+
+    Raises
+    ------
+    TypeError
+        If ``image`` has a floating-point dtype or ``connectivity`` is not an integer.
+    ValueError
+        If ``image`` is not 2D or 3D, or ``connectivity`` does not match its
+        dimension (:class:`digitopo.DigitopoError` for 18).
     """
     binary, connectivity = prepare_image(image, connectivity)
     return _core._topological_numbers(binary, connectivity)
@@ -125,14 +150,62 @@ def topological_numbers(image: ArrayLike, connectivity: int) -> tuple[np.ndarray
 def simple_points(image: ArrayLike, connectivity: int) -> np.ndarray:
     """Find the simple points: object points whose removal keeps the topology.
 
-    2D, 3D or 4D (connectivity 8 or 80 in 4D). Returns a new ``bool`` array.
+    A point is simple when ``T = 1`` and ``T̄ = 1``. Background points are
+    never simple.
+
+    Parameters
+    ----------
+    image : array_like
+        2D, 3D or 4D array of ``bool`` or integers. Any nonzero value is an
+        object point; the outside of the array is background.
+    connectivity : int
+        Connectivity of the object: 4 or 8 in 2D, 6 or 26 in 3D, 8 or 80 in
+        4D. No default; 18 is refused.
+
+    Returns
+    -------
+    numpy.ndarray
+        New ``bool`` array, ``True`` on the simple points.
+
+    Raises
+    ------
+    TypeError
+        If ``image`` has a floating-point dtype or ``connectivity`` is not an integer.
+    ValueError
+        If ``image`` is not 2D or 3D, or ``connectivity`` does not match its
+        dimension (:class:`digitopo.DigitopoError` for 18).
     """
     binary, connectivity = prepare_image(image, connectivity, dims=(2, 3, 4))
     return _core._simple_points(binary, connectivity)
 
 
 def point_types(image: ArrayLike, connectivity: int) -> np.ndarray:
-    """Classify every point with the codes of :class:`PointType` (``uint8`` array)."""
+    """Classify every point with the codes of :class:`PointType`.
+
+    Parameters
+    ----------
+    image : array_like
+        2D array ``(rows, columns)`` or 3D array ``(depth, rows, columns)``
+        of ``bool`` or integers. Any nonzero value is an object point; the
+        outside of the array is background.
+    connectivity : int
+        Connectivity of the object: 4 or 8 in 2D, 6 or 26 in 3D. No default
+        (the choice changes the result); 18 is refused. The background uses
+        the other one.
+
+    Returns
+    -------
+    numpy.ndarray
+        New ``uint8`` array of :class:`PointType` codes.
+
+    Raises
+    ------
+    TypeError
+        If ``image`` has a floating-point dtype or ``connectivity`` is not an integer.
+    ValueError
+        If ``image`` is not 2D or 3D, or ``connectivity`` does not match its
+        dimension (:class:`digitopo.DigitopoError` for 18).
+    """
     binary, connectivity = prepare_image(image, connectivity)
     return _core._point_types(binary, connectivity)
 
@@ -140,7 +213,25 @@ def point_types(image: ArrayLike, connectivity: int) -> np.ndarray:
 def point_classes_3d(image: ArrayLike, connectivity: int) -> np.ndarray:
     """Classify every point of a 3D image with the codes of :class:`PointClass3D`.
 
-    Only connectivity 26 is defined.
+    Parameters
+    ----------
+    image : array_like
+        3D array ``(depth, rows, columns)`` of ``bool`` or integers.
+    connectivity : int
+        Only 26 is defined.
+
+    Returns
+    -------
+    numpy.ndarray
+        New ``uint8`` array of :class:`PointClass3D` codes.
+
+    Raises
+    ------
+    TypeError
+        If ``image`` has a floating-point dtype or ``connectivity`` is not an integer.
+    ValueError
+        If ``image`` is not 2D or 3D, or ``connectivity`` does not match its
+        dimension (:class:`digitopo.DigitopoError` for 18).
     """
     binary, connectivity = prepare_image(image, connectivity, dims=(3,))
     if connectivity != 26:
@@ -149,21 +240,97 @@ def point_classes_3d(image: ArrayLike, connectivity: int) -> np.ndarray:
 
 
 def end_points(image: ArrayLike, connectivity: int) -> np.ndarray:
-    """Find the object points with exactly 1 object neighbor (``bool`` array)."""
+    """Find the end points: object points with exactly 1 object neighbour.
+
+    Meaningful on a thin object such as a skeleton.
+
+    Parameters
+    ----------
+    image : array_like
+        2D array ``(rows, columns)`` or 3D array ``(depth, rows, columns)``
+        of ``bool`` or integers. Any nonzero value is an object point; the
+        outside of the array is background.
+    connectivity : int
+        Connectivity of the object: 4 or 8 in 2D, 6 or 26 in 3D. No default
+        (the choice changes the result); 18 is refused. The background uses
+        the other one.
+
+    Returns
+    -------
+    numpy.ndarray
+        New ``bool`` array, ``True`` on the end points.
+
+    Raises
+    ------
+    TypeError
+        If ``image`` has a floating-point dtype or ``connectivity`` is not an integer.
+    ValueError
+        If ``image`` is not 2D or 3D, or ``connectivity`` does not match its
+        dimension (:class:`digitopo.DigitopoError` for 18).
+    """
     binary, connectivity = prepare_image(image, connectivity)
     return _core._end_points(binary, connectivity)
 
 
 def curve_points(image: ArrayLike, connectivity: int) -> np.ndarray:
-    """Find the object points with ``T = 2`` and exactly 2 object neighbors."""
+    """Find the curve points: ``T = 2`` and exactly 2 object neighbours.
+
+    Parameters
+    ----------
+    image : array_like
+        2D array ``(rows, columns)`` or 3D array ``(depth, rows, columns)``
+        of ``bool`` or integers. Any nonzero value is an object point; the
+        outside of the array is background.
+    connectivity : int
+        Connectivity of the object: 4 or 8 in 2D, 6 or 26 in 3D. No default
+        (the choice changes the result); 18 is refused. The background uses
+        the other one.
+
+    Returns
+    -------
+    numpy.ndarray
+        New ``bool`` array, ``True`` on the curve points.
+
+    Raises
+    ------
+    TypeError
+        If ``image`` has a floating-point dtype or ``connectivity`` is not an integer.
+    ValueError
+        If ``image`` is not 2D or 3D, or ``connectivity`` does not match its
+        dimension (:class:`digitopo.DigitopoError` for 18).
+    """
     binary, connectivity = prepare_image(image, connectivity)
     return _core._curve_points(binary, connectivity)
 
 
 def junction_points(image: ArrayLike, connectivity: int) -> np.ndarray:
-    """Find the object points with at least 3 object neighbors (``bool`` array).
+    """Find the junction points: object points with at least 3 object neighbours.
 
     Meaningful on a thin skeleton: on a thick object nearly every point counts.
+
+    Parameters
+    ----------
+    image : array_like
+        2D array ``(rows, columns)`` or 3D array ``(depth, rows, columns)``
+        of ``bool`` or integers. Any nonzero value is an object point; the
+        outside of the array is background.
+    connectivity : int
+        Connectivity of the object: 4 or 8 in 2D, 6 or 26 in 3D. No default
+        (the choice changes the result); 18 is refused. The background uses
+        the other one.
+
+    Returns
+    -------
+    numpy.ndarray
+        New ``bool`` array, ``True`` on the junction points.
+
+    Raises
+    ------
+    TypeError
+        If ``image`` has a floating-point dtype or ``connectivity`` is not an integer.
+    ValueError
+        If ``image`` is not 2D or 3D, or ``connectivity`` does not match its
+        dimension (:class:`digitopo.DigitopoError` for 18).
     """
     binary, connectivity = prepare_image(image, connectivity)
     return _core._junction_points(binary, connectivity)
@@ -175,6 +342,29 @@ def euler_characteristic(image: ArrayLike, connectivity: int) -> int:
     2D: objects - holes. 3D: objects - tunnels + cavities. It equals
     ``skimage.measure.euler_number(image, connectivity=1)`` for connectivity
     4 or 6 and ``connectivity=image.ndim`` for 8 or 26.
+
+    Parameters
+    ----------
+    image : array_like
+        2D array ``(rows, columns)`` or 3D array ``(depth, rows, columns)``
+        of ``bool`` or integers. Any nonzero value is an object point; the
+        outside of the array is background.
+    connectivity : int
+        Connectivity of the object: 4 or 8 in 2D, 6 or 26 in 3D. No default
+        (the choice changes the result); 18 is refused. The background uses
+        the other one.
+
+    Returns
+    -------
+    int
+
+    Raises
+    ------
+    TypeError
+        If ``image`` has a floating-point dtype or ``connectivity`` is not an integer.
+    ValueError
+        If ``image`` is not 2D or 3D, or ``connectivity`` does not match its
+        dimension (:class:`digitopo.DigitopoError` for 18).
     """
     binary, connectivity = prepare_image(image, connectivity)
     return int(_core._euler_characteristic(binary, connectivity))
@@ -186,6 +376,32 @@ def topology(image: ArrayLike, connectivity: int) -> Topology:
     The objects use ``connectivity``, the holes and cavities the
     complementary one; the outside of the array is background.
 
+    Parameters
+    ----------
+    image : array_like
+        2D array ``(rows, columns)`` or 3D array ``(depth, rows, columns)``
+        of ``bool`` or integers. Any nonzero value is an object point; the
+        outside of the array is background.
+    connectivity : int
+        Connectivity of the object: 4 or 8 in 2D, 6 or 26 in 3D. No default
+        (the choice changes the result); 18 is refused. The background uses
+        the other one.
+
+    Returns
+    -------
+    Topology
+        ``(objects, holes, cavities, euler)``.
+
+    Raises
+    ------
+    TypeError
+        If ``image`` has a floating-point dtype or ``connectivity`` is not an integer.
+    ValueError
+        If ``image`` is not 2D or 3D, or ``connectivity`` does not match its
+        dimension (:class:`digitopo.DigitopoError` for 18).
+
+    Examples
+    --------
     >>> import numpy as np, digitopo
     >>> ring = np.ones((5, 5), dtype=bool)
     >>> ring[2, 2] = False

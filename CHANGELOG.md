@@ -1,0 +1,61 @@
+# Changelog
+
+All notable changes to digitopo are listed in this file. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
+numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+Version 0.0.1 has not been published yet. It holds everything below.
+
+### Added
+
+- `digitopo.topology`: `topological_numbers`, `simple_points` (2D, 3D and
+  4D), `point_types`, `point_classes_3d`, `end_points`, `curve_points`,
+  `junction_points`, with the API and the codes of pink26; additions:
+  `euler_characteristic` and `topology` (objects, holes or tunnels,
+  cavities, Euler characteristic).
+- `digitopo.skeleton`: `ultimate_skeleton` and `curvilinear_skeleton`, with
+  `priority` and `inhibit`, in Pink's order (red-black tree included), so
+  that equal priorities are resolved as in Pink.
+- `digitopo.skeleton.parallel_skeleton`: critical kernels, shapes
+  `"ultimate"`, `"curvilinear"` and `"surface"` (3D), symmetric or not,
+  with `max_steps` and `inhibit` (Pink's lskelMK2, lskelNK2b, lskelCK2 in
+  2D; pink26's corrected lskelMK3, lskelAMK3, lskelCK3a, lskelACK3a,
+  lskelSK3 in 3D).
+- `digitopo.skeleton.zhang_wang_thinning` and `guo_hall_thinning`
+  (variants 1 to 3): Pink's classic 2D parallel thinnings, for comparison.
+- `digitopo.watershed`: `topological_watershed` and `watershed_lines`
+  (Pink's lwshedtopo with pink26's second pass), connectivity 4 or 8 in
+  2D, 6, 18 or 26 in 3D.
+- `digitopo.grayscale`: `homotopic_thinning`, `homotopic_thickening`,
+  `homotopic_kernel` and `lambda_kernel`, identical to pink26 point by
+  point.
+- `digitopo.distance.distance_map`: squared Euclidean, 5-7 chamfer, d4,
+  d8, d6, d18 and d26 distances.
+- `digitopo.io.read` and `write`: Pink's PGM format, 2D and 3D, `uint8`,
+  `int32`, `float32` and `float64`, parsed in Rust; `write` writes the
+  bytes of pink26.
+- `digitopo.evaluation` (no equivalent in pink26): `topology_errors`
+  (signed differences of objects, holes, cavities and Euler
+  characteristic) and `cl_dice` (Shit et al., 2021).
+- `digitopo.measure` (no equivalent in pink26): `branches` cuts a skeleton
+  into branches (kinds, paths, labels) and measures their lengths in the
+  units of `spacing`.
+- `digitopo.measure.prune`: removes the terminal branches (spurs) shorter
+  than a given length, without changing the topology of the skeleton.
+- Parallel execution with rayon for the point-by-point functions, the
+  Euler characteristic and the distance map (`RAYON_NUM_THREADS` limits
+  the threads).
+- `DigitopoError`, a subclass of `ValueError`, for the arguments that
+  digitopo refuses (for example connectivity 18 for a binary image).
+- Tests: Rust tests, including all 2D configurations and all $2^{26}$ 3D
+  configurations of the simplicity test; Python tests against
+  independent references; point-by-point comparisons with pink26 when it
+  is installed.
+- Continuous integration (Rust and Python tests on Linux, macOS and
+  Windows, comparison with pink26 on Linux and macOS), abi3 wheels and
+  PyPI releases on `v*` tags (`docs/RELEASING.md`).
+- Online documentation with MkDocs: concepts, illustrated examples,
+  reference of every module, built with `mkdocs build --strict` and
+  published on GitHub Pages by `.github/workflows/docs.yml`.

@@ -147,6 +147,8 @@ def ultimate_skeleton(
     numpy.ndarray
         New ``bool`` array, ``True`` on the skeleton.
 
+    Examples
+    --------
     >>> import numpy as np, digitopo
     >>> y, x = np.ogrid[-6:7, -6:7]
     >>> int(digitopo.skeleton.ultimate_skeleton(x**2 + y**2 <= 25, 8).sum())
@@ -173,6 +175,24 @@ def curvilinear_skeleton(
     codes the background face neighbours: the differences between the
     priority values matter, not only their order.
 
+    Parameters
+    ----------
+    image : array_like
+        2D or 3D array of ``bool`` or integers; any nonzero value is an object point.
+    connectivity : int
+        4 or 8 in 2D, 6 or 26 in 3D. No default.
+    priority : array_like, optional
+        As for :func:`ultimate_skeleton`.
+    inhibit : array_like, optional
+        As for :func:`ultimate_skeleton`: the nonzero points are never removed.
+
+    Returns
+    -------
+    numpy.ndarray
+        New ``bool`` array, ``True`` on the skeleton.
+
+    Examples
+    --------
     >>> import numpy as np, digitopo
     >>> thin = np.zeros((3, 9), dtype=bool)
     >>> thin[1, 1:8] = True
@@ -222,13 +242,44 @@ def parallel_skeleton(
     also keeps the points where the object is locally a curve;
     ``"surface"`` (3D) keeps the points where it is locally a surface.
 
-    The functions, parameters and results are those of
-    ``pink26.skeleton.parallel_skeleton``: Pink's lskelMK2, lskelNK2b and
-    lskelCK2 in 2D. ``connectivity`` must be 8 (2D) or 26 (3D).
-    ``max_steps``: ``None`` or a negative value runs until stability, ``0``
-    returns a copy, ``k`` runs at most ``k`` steps. ``inhibit``: object
-    points that are never removed.
+    The parameters and results are those of
+    ``pink26.skeleton.parallel_skeleton``. Combinations provided, with the
+    function of Pink they reproduce (pink26's corrected versions in 3D):
 
+    ===========  =========  =========  ===========
+    shape        symmetric  2D         3D
+    ===========  =========  =========  ===========
+    ultimate     True       lskelMK2   lskelMK3
+    ultimate     False      lskelNK2b  lskelAMK3
+    curvilinear  True       lskelCK2   lskelCK3a
+    curvilinear  False      (none)     lskelACK3a
+    surface      True       (none)     lskelSK3
+    ===========  =========  =========  ===========
+
+    Parameters
+    ----------
+    image : array_like
+        2D or 3D array of ``bool`` or integers; any nonzero value is an object point.
+    connectivity : int
+        8 in 2D, 26 in 3D (Pink defines these thinnings for these
+        connectivities only; 4 and 6 raise :class:`digitopo.DigitopoError`).
+    shape : {"ultimate", "curvilinear", "surface"}, default "ultimate"
+        What the result keeps (``"surface"`` in 3D only).
+    symmetric : bool, default True
+        Symmetric or asymmetric algorithm.
+    max_steps : int or None, default None
+        ``None`` or a negative value: until stability; ``0``: a copy; ``k``:
+        at most ``k`` parallel steps.
+    inhibit : array_like, optional
+        Object points that are never removed.
+
+    Returns
+    -------
+    numpy.ndarray
+        New ``bool`` array, ``True`` on the result.
+
+    Examples
+    --------
     >>> import numpy as np, digitopo
     >>> bar = np.zeros((6, 10), dtype=bool)
     >>> bar[2:4, 2:8] = True

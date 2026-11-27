@@ -79,6 +79,8 @@ pytest                            # Python tests (the pink26 oracle tests need p
 
 Continuous integration, wheels for Linux, macOS and Windows, and releases: see `docs/RELEASING.md`.
 
+Documentation: `pip install ".[docs]"` then `mkdocs build --strict` (or `mkdocs serve`) builds the site from `docs/` and `mkdocs.yml`; `.github/workflows/docs.yml` publishes it on GitHub Pages.
+
 ## Licence
 
 CeCILL v2.1 (`LICENSE`, French version in `LICENCE-fr`), a free software licence compatible with the GNU GPL.

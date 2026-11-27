@@ -5,7 +5,7 @@ import pytest
 
 from conftest import blobs
 from digitopo import skeleton, topology
-from digitopo.measure import BranchKind, branches
+from digitopo.measure import BranchKind, branches, prune
 
 
 def test_y_shape():
@@ -82,3 +82,45 @@ def test_symmetric_skeleton_staircase_is_not_a_junction():
         stairs[k + 1, k + 1] = stairs[k + 1, k + 2] = True
     b = branches(stairs, 8, thin=False)
     assert len(b) == 1 and b.kind[0] == BranchKind.ISOLATED
+
+
+def test_prune_removes_short_spurs_only():
+    skeleton = np.zeros((9, 25), dtype=bool)
+    skeleton[5, 2:23] = True
+    skeleton[3:5, 12] = True          # spur of length 2
+    skeleton[6:9, 5] = True           # spur of length 3
+    exact = prune(skeleton, 8, min_length=3, thin=False)
+    assert not exact[3:5, 12].any() and exact[6:9, 5].all() and exact[5, 12]
+    # Thinning first removes the junction point of the line (it is simple):
+    # the junction moves up into the spur and a bump of one pixel remains.
+    # (The spur of length 3 then measures 2 from its new junction and goes too.)
+    thinned = prune(skeleton, 8, min_length=3)
+    assert not thinned[3, 12]
+    assert topology.topology(thinned, 8) == topology.topology(skeleton, 8)
+    assert (prune(skeleton, 8, min_length=0) == branches(skeleton, 8).skeleton).all()
+    # An isolated short segment is never removed.
+    lone = np.zeros((5, 5), dtype=bool)
+    lone[2, 1:3] = True
+    assert prune(lone, 8, min_length=10).sum() == 2
+
+
+@pytest.mark.parametrize("seed", range(8))
+@pytest.mark.parametrize("shape, connectivity", [((60, 80), 8), ((60, 80), 4), ((20, 22, 24), 26), ((20, 22, 24), 6)])
+def test_prune_keeps_topology_and_removes_only_terminal_points(seed, shape, connectivity):
+    if connectivity in (8, 26):
+        skel = skeleton.parallel_skeleton(blobs(seed, shape), connectivity, "curvilinear")
+    else:
+        skel = skeleton.curvilinear_skeleton(blobs(seed, shape), connectivity)
+    measured = branches(skel, connectivity).skeleton
+    pruned = prune(skel, connectivity, min_length=4)
+    assert not (pruned & ~measured).any()
+    assert topology.topology(pruned, connectivity) == topology.topology(measured, connectivity)
+    left = branches(pruned, connectivity, thin=False)
+    short = (left.kind == BranchKind.TERMINAL) & (left.length < 4)
+    # A pass can leave short spurs only where a junction became a chain point.
+    assert short.sum() <= branches(skel, connectivity).count(BranchKind.TERMINAL)
+
+
+def test_prune_arguments():
+    with pytest.raises(ValueError):
+        prune(np.zeros((4, 4), dtype=bool), 8, min_length=-1)

@@ -25,7 +25,7 @@ Status: specification, agreed on 2026-11-26. Lots 1 to 3 are implemented in vers
 | `PointType(IntEnum)` | BACKGROUND, SIMPLE, MULTIPLE, SEPARATING, ISOLATED, INTERIOR, OTHER: same codes as pink26 |
 | `PointClass3D(IntEnum)` | Types A to I of Malandain, Bertrand and Ayache (1993), same codes as pink26 |
 | `Topology(NamedTuple)` | `objects`, `holes` (holes in 2D, tunnels in 3D), `cavities` (0 in 2D), `euler` |
-| `SkeletonShape = Literal["ultimate", "curve", "surface"]` | Shape of a parallel skeleton |
+| `SkeletonShape = Literal["ultimate", "curvilinear", "surface"]` | Shape of a parallel skeleton |
 | `DigitopoError(ValueError)` | Rejected input |
 
 ## Lot 1: recipes already in the guide

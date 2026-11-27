@@ -57,6 +57,21 @@ def topology_errors(prediction: ArrayLike, reference: ArrayLike, connectivity: i
     say which object is wrong, and an extra object and a missing one in
     another place cancel out.
 
+    Parameters
+    ----------
+    prediction, reference : array_like
+        2D or 3D masks of the same shape (``bool`` or integers; any nonzero
+        value is an object point).
+    connectivity : int
+        4 or 8 in 2D, 6 or 26 in 3D.
+
+    Returns
+    -------
+    Topology
+        Signed differences ``(objects, holes, cavities, euler)``.
+
+    Examples
+    --------
     >>> import numpy as np, digitopo
     >>> reference = np.zeros((5, 9), dtype=bool)
     >>> reference[2, 1:8] = True                  # one vessel
@@ -92,6 +107,21 @@ def cl_dice(prediction: ArrayLike, reference: ArrayLike, connectivity: int) -> f
     the skeletonization of scikit-image; values may differ slightly.
     Two empty masks give 1.0, one empty mask 0.0.
 
+    Parameters
+    ----------
+    prediction, reference : array_like
+        2D or 3D masks of the same shape (``bool`` or integers; any nonzero
+        value is an object point).
+    connectivity : int
+        4 or 8 in 2D, 6 or 26 in 3D.
+
+    Returns
+    -------
+    float
+        clDice, between 0 and 1.
+
+    Examples
+    --------
     >>> import numpy as np, digitopo
     >>> reference = np.zeros((7, 21), dtype=bool)
     >>> reference[2:5, 1:20] = True               # a vessel 3 pixels wide
