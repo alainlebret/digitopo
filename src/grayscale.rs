@@ -50,6 +50,7 @@
 //! reserved once for the number of points.
 //! The operators are sequential, as in Pink: the order is the algorithm.
 
+use crate::error::{Error, Result, check_image, check_same};
 use crate::queue::BucketQueue;
 use std::borrow::Cow;
 
@@ -66,6 +67,22 @@ const INTERIOR: u8 = 1;
 const QUEUED: u8 = 2;
 /// Flag: the point belongs to a 4-connected regional minimum (lambda-kernel).
 const MINIMUM: u8 = 4;
+
+/// A 2D image with connectivity 4 or 8, or a 3D one with 6 or 26 (of the
+/// minima), and a condition of the same size.
+fn check(image: &[u8], shape: &[usize], connectivity: u32, condition: Option<&[u8]>) -> Result<()> {
+    check_image(image.len(), shape, 2..=3, "2D or 3D")?;
+    if !matches!(
+        (shape.len(), connectivity),
+        (2, 4) | (2, 8) | (3, 6) | (3, 26)
+    ) {
+        return Err(Error::Connectivity {
+            connectivity,
+            dim: shape.len(),
+        });
+    }
+    check_same("condition", condition, image.len())
+}
 
 /// Adjacency of the sections for a connectivity of the minima: the
 /// complementary one (minima 4 or 6: sections 8 or 26).
@@ -445,9 +462,17 @@ pub fn homotopic_thinning(
     connectivity: u32,
     condition: Option<&[u8]>,
     max_steps: Option<u64>,
-) -> Vec<u8> {
+) -> Result<Vec<u8>> {
+    check(image, shape, connectivity, condition)?;
     let g = condition_or(condition, image.len(), 0);
-    homotopic_steps(image, shape, connectivity, &g, max_steps, Direction::Lower)
+    Ok(homotopic_steps(
+        image,
+        shape,
+        connectivity,
+        &g,
+        max_steps,
+        Direction::Lower,
+    ))
 }
 
 /// Grayscale homotopic thickening, the dual of [`homotopic_thinning`]:
@@ -458,9 +483,17 @@ pub fn homotopic_thickening(
     connectivity: u32,
     condition: Option<&[u8]>,
     max_steps: Option<u64>,
-) -> Vec<u8> {
+) -> Result<Vec<u8>> {
+    check(image, shape, connectivity, condition)?;
     let g = condition_or(condition, image.len(), 255);
-    homotopic_steps(image, shape, connectivity, &g, max_steps, Direction::Raise)
+    Ok(homotopic_steps(
+        image,
+        shape,
+        connectivity,
+        &g,
+        max_steps,
+        Direction::Raise,
+    ))
 }
 
 /// Grayscale homotopic kernel (Pink's `lhtkern`, `mctopo3d_lhtkern3d`):
@@ -475,7 +508,8 @@ pub fn homotopic_kernel(
     shape: &[usize],
     connectivity: u32,
     condition: Option<&[u8]>,
-) -> Vec<u8> {
+) -> Result<Vec<u8>> {
+    check(image, shape, connectivity, condition)?;
     let g = condition_or(condition, image.len(), 0);
     let grid = Grid::new(shape, section_adjacency(shape.len(), connectivity));
     let mut relief = Relief::new(&grid, image);
@@ -503,7 +537,7 @@ pub fn homotopic_kernel(
             }
         }
     }
-    relief.value
+    Ok(relief.value)
 }
 
 /// The 4-connected components of the neighbours in `mask` (Pink's 8-bit
@@ -622,8 +656,9 @@ pub fn lambda_kernel(
     shape: &[usize],
     lambda: u8,
     condition: Option<&[u8]>,
-) -> Vec<u8> {
-    assert_eq!(shape.len(), 2, "the lambda-kernel is 2D only");
+) -> Result<Vec<u8>> {
+    check_image(image.len(), shape, 2..=2, "2D")?;
+    check_same("condition", condition, image.len())?;
     let g = condition_or(condition, image.len(), 0);
     let grid = Grid::new(shape, Adjacency::Large);
     let mut relief = Relief::new(&grid, image);
@@ -679,7 +714,7 @@ pub fn lambda_kernel(
             }
         }
     }
-    relief.value
+    Ok(relief.value)
 }
 
 #[cfg(test)]
@@ -890,9 +925,12 @@ mod tests {
         image[24] = 90;
         let mut peak = vec![0u8; 49];
         peak[24] = 90;
-        assert_eq!(homotopic_kernel(&image, &[7, 7], 4, None), peak);
-        assert_eq!(homotopic_thinning(&image, &[7, 7], 4, None, None), peak);
-        let one = homotopic_thinning(&image, &[7, 7], 4, None, Some(1));
+        assert_eq!(homotopic_kernel(&image, &[7, 7], 4, None).unwrap(), peak);
+        assert_eq!(
+            homotopic_thinning(&image, &[7, 7], 4, None, None).unwrap(),
+            peak
+        );
+        let one = homotopic_thinning(&image, &[7, 7], 4, None, Some(1)).unwrap();
         for r in 0..7 {
             for c in 0..7 {
                 let inner = (2..5).contains(&r) && (2..5).contains(&c);
@@ -907,7 +945,7 @@ mod tests {
             }
         }
         let dual: Vec<u8> = image.iter().map(|&v| 255 - v).collect();
-        let raised = homotopic_thickening(&dual, &[7, 7], 8, None, None);
+        let raised = homotopic_thickening(&dual, &[7, 7], 8, None, None).unwrap();
         assert_eq!(raised, peak.iter().map(|&v| 255 - v).collect::<Vec<_>>());
     }
 
@@ -921,11 +959,11 @@ mod tests {
                 image[r * columns + c + 6] = 30;
             }
         }
-        let zero = lambda_kernel(&image, &[rows, columns], 0, None);
+        let zero = lambda_kernel(&image, &[rows, columns], 0, None).unwrap();
         assert_eq!(zero[2 * columns + 2], 90);
         assert_eq!(zero[2 * columns + 8], 30);
         assert_eq!(zero.iter().filter(|&&v| v != 0).count(), 2);
-        let thirty = lambda_kernel(&image, &[rows, columns], 30, None);
+        let thirty = lambda_kernel(&image, &[rows, columns], 30, None).unwrap();
         assert_eq!(thirty[2 * columns + 2], 90);
         assert_eq!(thirty.iter().filter(|&&v| v != 0).count(), 1);
     }

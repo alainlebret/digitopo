@@ -18,6 +18,7 @@
 //!   the relaxation is the shortest-path distance, so the values are those of
 //!   Pink's breadth-first ldist as well.
 
+use crate::error::{Error, Result, check_image};
 use rayon::prelude::*;
 
 use crate::grid::{Direction, Padded, order};
@@ -93,13 +94,14 @@ impl DistanceKind {
 /// dimension): 0 on the background, the distance on the object; the outside
 /// of the image is background. `None` if a distance does not fit in `i32`
 /// (pink26 refuses it).
-pub fn distance_map(image: &[bool], shape: &[usize], kind: DistanceKind) -> Option<Vec<i32>> {
-    assert!(
-        kind.accepts(shape.len()),
-        "{kind:?} is not defined in {}D",
-        shape.len()
-    );
-    assert_eq!(image.len(), shape.iter().product::<usize>());
+pub fn distance_map(image: &[bool], shape: &[usize], kind: DistanceKind) -> Result<Vec<i32>> {
+    check_image(image.len(), shape, 2..=3, "2D or 3D")?;
+    if !kind.accepts(shape.len()) {
+        return Err(Error::Argument(format!(
+            "{kind:?} is not defined in {}D",
+            shape.len()
+        )));
+    }
     let padded = Padded::new(image, shape);
     let fits = |v: &i64| *v <= i32::MAX as i64;
     let values: Vec<i64> = match kind {
@@ -110,10 +112,10 @@ pub fn distance_map(image: &[bool], shape: &[usize], kind: DistanceKind) -> Opti
             .map(i64::from)
             .collect(),
     };
-    values
-        .iter()
-        .all(fits)
-        .then(|| values.into_iter().map(|v| v as i32).collect())
+    if !values.iter().all(fits) {
+        return Err(Error::Overflow("a distance does not fit in int32".into()));
+    }
+    Ok(values.into_iter().map(|v| v as i32).collect())
 }
 
 /// Shortest-path distance to the background on the padded grid, with the
@@ -162,9 +164,10 @@ fn path_distance_padded(padded: &Padded, steps: &[(Direction, u32)]) -> Vec<u32>
 ///
 /// The outside of the image is background: a point on the border of the
 /// array is at distance 1. Background points get 0.
-pub fn squared_distance(image: &[bool], shape: &[usize]) -> Vec<i64> {
+pub fn squared_distance(image: &[bool], shape: &[usize]) -> Result<Vec<i64>> {
+    check_image(image.len(), shape, 2..=3, "2D or 3D")?;
     let padded = Padded::new(image, shape);
-    padded.crop(&squared_distance_padded_i64(&padded))
+    Ok(padded.crop(&squared_distance_padded_i64(&padded)))
 }
 
 /// Squared distance on the padded grid (0 on the padding), in `i32`.
@@ -426,7 +429,7 @@ mod tests {
                 })
                 .collect();
             assert_eq!(
-                squared_distance(&image, shape),
+                squared_distance(&image, shape).unwrap(),
                 brute_force(&image, shape),
                 "{shape:?}"
             );

@@ -337,9 +337,6 @@ def parallel_skeleton(
     return _core._parallel_skeleton(binary, _SHAPES[shape], bool(symmetric), steps, inhibit)
 
 
-# Pink's lskelpar.c counts the pixels of the framed image (2 pixels on each
-# side) in int32.
-_FRAME = 2
 
 
 def _prepare_classic(image: ArrayLike) -> np.ndarray:
@@ -355,15 +352,6 @@ def _prepare_classic(image: ArrayLike) -> np.ndarray:
     if array.ndim != 2:
         raise ValueError(f"expected a 2D array, got {array.ndim}D")
     return array
-
-
-def _check_classic_size(array: np.ndarray) -> None:
-    rows, columns = (n + 2 * _FRAME for n in array.shape)
-    if rows * columns > _INT32_MAX:
-        raise DigitopoError(
-            f"2D image too large for Pink's thinning: {columns} x {rows} pixels with the "
-            f"frame, at most {_INT32_MAX} pixels"
-        )
 
 
 def zhang_wang_thinning(image: ArrayLike, max_steps: int | None = None) -> np.ndarray:
@@ -408,7 +396,8 @@ def zhang_wang_thinning(image: ArrayLike, max_steps: int | None = None) -> np.nd
         If ``image`` is not a 2D array, has an axis of length zero, or
         ``max_steps`` does not fit in int32.
     digitopo.DigitopoError
-        If the image is too large.
+        If the image is too large for 32-bit point indices (about 4 x 10^9
+        points with the frame; pink26's limit is 2^31 pixels).
 
     See Also
     --------
@@ -434,7 +423,6 @@ def zhang_wang_thinning(image: ArrayLike, max_steps: int | None = None) -> np.nd
     array = _prepare_classic(image)
     steps = prepare_max_steps(max_steps)
     check_extent(array)
-    _check_classic_size(array)
     return _core._zhang_wang_thinning(np.ascontiguousarray(array != 0), steps)
 
 
@@ -488,7 +476,8 @@ def guo_hall_thinning(
         If ``image`` is not a 2D array or has an axis of length zero,
         ``variant`` is not 1, 2 or 3, or ``max_steps`` does not fit in int32.
     digitopo.DigitopoError
-        If the image is too large.
+        If the image is too large for 32-bit point indices (about 4 x 10^9
+        points with the frame; pink26's limit is 2^31 pixels).
 
     See Also
     --------
@@ -524,5 +513,4 @@ def guo_hall_thinning(
     check_extent(array)
     if variant not in (1, 2, 3):
         raise ValueError(f"Guo-Hall variant must be 1, 2 or 3, got {variant}")
-    _check_classic_size(array)
     return _core._guo_hall_thinning(np.ascontiguousarray(array != 0), variant, steps)

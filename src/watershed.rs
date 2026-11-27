@@ -22,6 +22,7 @@
 //! The image has no frame: a neighbour outside the array does not exist.
 //! These details were read in pink26's copy of Pink (CeCILL v2.0).
 
+use crate::error::{Error, Result, check_image, check_same};
 use crate::grid::{Neighbours, order};
 use crate::queue::BucketQueue;
 
@@ -34,10 +35,7 @@ struct Grid {
 
 impl Grid {
     fn new(shape: &[usize], connectivity: u32) -> Self {
-        assert!(
-            shape.len() == 2 || shape.len() == 3,
-            "the watershed is defined in 2D and 3D"
-        );
+        // The public functions checked the shape and the connectivity.
         let grid = crate::grid::Grid::new(shape, 0);
         Grid {
             neighbours: Neighbours::new(&grid, order::pink(connectivity)),
@@ -353,13 +351,17 @@ fn watershed(f: &mut [u8], grid: &Grid, tree: &Tree, map: &mut [usize]) {
 
 /// Topological watershed: the image lowered as much as possible without
 /// merging, creating or removing a lake at any level (pink26's result).
-pub fn topological_watershed(image: &[u8], shape: &[usize], connectivity: u32) -> Vec<u8> {
+pub fn topological_watershed(image: &[u8], shape: &[usize], connectivity: u32) -> Result<Vec<u8>> {
+    check(image.len(), shape, connectivity)?;
+    if image.is_empty() {
+        return Ok(Vec::new());
+    }
     let grid = Grid::new(shape, connectivity);
     let mut f: Vec<u8> = image.iter().map(|&v| NDG_MAX - v).collect();
     let (mut tree, mut map) = max_tree(&f, &grid);
     tree.compress_tree(&mut map);
     watershed(&mut f, &grid, &tree, &mut map);
-    map.iter().map(|&c| NDG_MAX - tree.level[c]).collect()
+    Ok(map.iter().map(|&c| NDG_MAX - tree.level[c]).collect())
 }
 
 /// Watershed lines from markers: `true` outside the basins of the markers.
@@ -368,7 +370,14 @@ pub fn watershed_lines(
     markers: &[bool],
     shape: &[usize],
     connectivity: u32,
-) -> Vec<bool> {
+) -> Result<Vec<bool>> {
+    check(image.len(), shape, connectivity)?;
+    check_same("markers", Some(markers), image.len())?;
+    if !markers.iter().any(|&m| m) {
+        return Err(Error::Argument(
+            "markers must contain at least one point".into(),
+        ));
+    }
     let grid = Grid::new(shape, connectivity);
     let mut f: Vec<u8> = image.iter().map(|&v| NDG_MAX - v).collect();
     // Pink imposes the markers at the highest level of the inverted image.
@@ -384,7 +393,24 @@ pub fn watershed_lines(
         *v = tree.level[c];
     }
     watershed(&mut f, &grid, &tree, &mut map);
-    map.iter().map(|&c| !tree.is_leaf(c)).collect()
+    Ok(map.iter().map(|&c| !tree.is_leaf(c)).collect())
+}
+
+/// A 2D image with connectivity 4 or 8, or a 3D one with 6, 18 or 26.
+fn check(len: usize, shape: &[usize], connectivity: u32) -> Result<()> {
+    check_image(len, shape, 2..=3, "2D or 3D")?;
+    let allowed: &[u32] = if shape.len() == 2 {
+        &[4, 8]
+    } else {
+        &[6, 18, 26]
+    };
+    if !allowed.contains(&connectivity) {
+        return Err(Error::Connectivity {
+            connectivity,
+            dim: shape.len(),
+        });
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -395,12 +421,12 @@ mod tests {
     fn two_basins_keep_their_crest() {
         let row = [0u8, 50, 100, 200, 100, 50, 0];
         let image: Vec<u8> = row.iter().chain(row.iter()).copied().collect();
-        let result = topological_watershed(&image, &[2, 7], 4);
+        let result = topological_watershed(&image, &[2, 7], 4).unwrap();
         assert_eq!(&result[..7], &[0, 0, 0, 200, 0, 0, 0]);
         let mut markers = vec![false; 14];
         markers[0] = true;
         markers[6] = true;
-        let lines = watershed_lines(&image, &markers, &[2, 7], 4);
+        let lines = watershed_lines(&image, &markers, &[2, 7], 4).unwrap();
         assert_eq!(
             &lines[..7],
             &[false, false, false, true, false, false, false]
@@ -410,11 +436,12 @@ mod tests {
     #[test]
     fn a_constant_image_is_unchanged_and_has_no_line() {
         let image = vec![7u8; 12];
-        assert_eq!(topological_watershed(&image, &[3, 4], 8), image);
+        assert_eq!(topological_watershed(&image, &[3, 4], 8).unwrap(), image);
         let mut markers = vec![false; 12];
         markers[0] = true;
         assert!(
             watershed_lines(&image, &markers, &[3, 4], 8)
+                .unwrap()
                 .iter()
                 .all(|&l| !l)
         );

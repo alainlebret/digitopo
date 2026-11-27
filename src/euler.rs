@@ -6,6 +6,7 @@
 use rayon::prelude::*;
 
 use crate::Adjacency;
+use crate::error::{Result, check_image};
 use crate::grid::Padded;
 
 /// Euler characteristic of the object for the adjacency of the object.
@@ -17,8 +18,9 @@ use crate::grid::Padded;
 /// Every face (cell) of the complex is counted once, in the window of
 /// 2^d points whose first corner is its origin: a table gives the
 /// contribution of each of the 2^(2^d) windows.
-pub fn euler_characteristic(image: &[bool], shape: &[usize], adjacency: Adjacency) -> i64 {
-    euler_padded(&Padded::new(image, shape), adjacency)
+pub fn euler_characteristic(image: &[bool], shape: &[usize], adjacency: Adjacency) -> Result<i64> {
+    check_image(image.len(), shape, 2..=4, "2D, 3D or 4D")?;
+    Ok(euler_padded(&Padded::new(image, shape), adjacency))
 }
 
 pub(crate) fn euler_padded(padded: &Padded, adjacency: Adjacency) -> i64 {
@@ -122,7 +124,12 @@ fn components(
 ///
 /// `holes` is the number of holes in 2D and of tunnels in 3D (first Betti
 /// number); `cavities` is 0 in 2D and the number of cavities in 3D.
-pub fn topology(image: &[bool], shape: &[usize], adjacency: Adjacency) -> (i64, i64, i64, i64) {
+pub fn topology(
+    image: &[bool],
+    shape: &[usize],
+    adjacency: Adjacency,
+) -> Result<(i64, i64, i64, i64)> {
+    check_image(image.len(), shape, 2..=3, "2D or 3D")?;
     let padded = Padded::new(image, shape);
     let frame: Vec<bool> = Padded::new(&vec![true; image.len()], shape)
         .data
@@ -135,10 +142,10 @@ pub fn topology(image: &[bool], shape: &[usize], adjacency: Adjacency) -> (i64, 
     let (background, outer) = components(&padded, &frame, false, adjacency.complement());
     let (objects, enclosed) = (objects as i64, (background - outer) as i64);
     let euler = euler_padded(&padded, adjacency);
-    match shape.len() {
+    Ok(match shape.len() {
         2 => (objects, enclosed, 0, euler),
         _ => (objects, objects + enclosed - euler, enclosed, euler),
-    }
+    })
 }
 
 #[cfg(test)]
@@ -255,7 +262,7 @@ mod tests {
                     .collect();
                 for adjacency in [Adjacency::Large, Adjacency::Small] {
                     assert_eq!(
-                        euler_characteristic(&image, &shape, adjacency),
+                        euler_characteristic(&image, &shape, adjacency).unwrap(),
                         reference_euler(&image, &shape, adjacency),
                         "{shape:?} {adjacency:?}"
                     );
@@ -279,7 +286,7 @@ mod tests {
     fn ring_has_one_object_and_one_hole() {
         let (image, shape) = ring();
         for adjacency in [Adjacency::Large, Adjacency::Small] {
-            assert_eq!(topology(&image, &shape, adjacency), (1, 1, 0, 0));
+            assert_eq!(topology(&image, &shape, adjacency).unwrap(), (1, 1, 0, 0));
         }
     }
 
@@ -287,8 +294,14 @@ mod tests {
     fn diagonal_pixels_depend_on_the_adjacency() {
         // Two pixels touching by a corner: one object (8) or two (4).
         let image = [true, false, false, true];
-        assert_eq!(topology(&image, &[2, 2], Adjacency::Large), (1, 0, 0, 1));
-        assert_eq!(topology(&image, &[2, 2], Adjacency::Small), (2, 0, 0, 2));
+        assert_eq!(
+            topology(&image, &[2, 2], Adjacency::Large).unwrap(),
+            (1, 0, 0, 1)
+        );
+        assert_eq!(
+            topology(&image, &[2, 2], Adjacency::Small).unwrap(),
+            (2, 0, 0, 2)
+        );
     }
 
     #[test]
@@ -297,14 +310,14 @@ mod tests {
         let mut hollow = vec![true; 125];
         hollow[2 * 25 + 2 * 5 + 2] = false;
         for adjacency in [Adjacency::Large, Adjacency::Small] {
-            assert_eq!(topology(&hollow, &shape, adjacency), (1, 0, 1, 2));
+            assert_eq!(topology(&hollow, &shape, adjacency).unwrap(), (1, 0, 1, 2));
         }
         let mut tube = vec![true; 125];
         for z in 0..5 {
             tube[z * 25 + 2 * 5 + 2] = false;
         }
         for adjacency in [Adjacency::Large, Adjacency::Small] {
-            assert_eq!(topology(&tube, &shape, adjacency), (1, 1, 0, 0));
+            assert_eq!(topology(&tube, &shape, adjacency).unwrap(), (1, 1, 0, 0));
         }
     }
 }

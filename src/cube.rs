@@ -35,6 +35,11 @@ pub struct Cube {
 
 impl Cube {
     /// Builds the tables of the unit cube of dimension `dim` (2, 3 or 4).
+    ///
+    /// # Panics
+    ///
+    /// If `dim` is not 2, 3 or 4: the characterization of Couprie and
+    /// Bertrand does not hold beyond dimension 4 (their Theorem 19).
     pub fn new(dim: usize) -> Self {
         assert!(
             (2..=4).contains(&dim),

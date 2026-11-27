@@ -106,6 +106,13 @@ Decisions on `measure.branches` (2026-11-27):
 - `thin=True` (default): the skeleton is first thinned by `ultimate_skeleton` with its end points inhibited, which keeps its topology and its end points but removes the points that make it two points thick (symmetric parallel skeletons keep such points); the measured skeleton is returned in `Branches.skeleton`.
 - The `grayscale` module gives pink26's results; its Rust code was restructured (one generic implementation for 2D, 3D and both directions, a bucket queue, one byte of flags per point), see the documentation of `src/grayscale.rs`.
 
+## Errors and limits
+
+- Rust: every public function returns `digitopo::Result<T>` and checks its arguments (dimension, number of points, connectivity, sizes of the optional images, spacing, markers). `digitopo::Error` tells why (`Dimension`, `Connectivity`, `Shape`, `TooLarge`, `Argument`, `NotProvided`, `Overflow`); no input makes the crate panic. The few panics left guard internal invariants (documented in `# Panics` for `Cube::new`).
+- Python: the modules check the arguments as pink26 does (same exceptions and messages); an error found by the Rust core raises `digitopo.DigitopoError`, a `ValueError`.
+- Empty images (an axis of length 0) give empty results in Rust; the Python functions follow pink26 (some refuse them).
+- Size: digitopo stores point indices in 32 bits, so an image may have up to about 4 x 10^9 points, frame included. pink26's smaller limits come from Pink's C code (2^24 points for the grey-level operators, 2^25 for the watershed, 2^31 pixels for the 2D thinnings); digitopo does not apply them: these calls raise an error in pink26 and give a result in digitopo.
+
 ## Open points
 
 - All the skeletons run on one core. The parallel skeletons (critical kernels) remove points in parallel steps, but digitopo scans each step in Pink's raster order, as Pink does; several of these scans could run on all cores without changing the result (for example the simplicity pass of lskelMK2).

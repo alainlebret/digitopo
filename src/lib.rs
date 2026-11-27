@@ -19,6 +19,7 @@
 
 pub mod cube;
 pub mod distance;
+pub mod error;
 pub mod euler;
 pub mod grayscale;
 pub(crate) mod grid;
@@ -34,6 +35,8 @@ pub mod watershed;
 
 #[cfg(feature = "python")]
 mod python;
+
+pub use error::{Error, Result};
 
 /// Adjacency of the object; the background uses the other one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,13 +68,13 @@ impl Adjacency {
 }
 
 /// Mask of the simple points of a binary image of dimension 2, 3 or 4.
-pub fn simple_points(image: &[bool], shape: &[usize], adjacency: Adjacency) -> Vec<bool> {
-    assert_eq!(image.len(), shape.iter().product::<usize>());
+pub fn simple_points(image: &[bool], shape: &[usize], adjacency: Adjacency) -> Result<Vec<bool>> {
+    error::check_image(image.len(), shape, 2..=4, "2D, 3D or 4D")?;
     let cube = cube::Cube::new(shape.len());
     let neighbourhood = (shape.len() == 3).then(|| numbers::Neighbourhood::new(3));
     let padded = grid::Padded::new(image, shape);
     let offsets = padded.offsets();
-    padded.map(|x| {
+    Ok(padded.map(|x| {
         padded.data[x]
             && match (shape.len(), &neighbourhood) {
                 (3, Some(n)) => {
@@ -83,5 +86,5 @@ pub fn simple_points(image: &[bool], shape: &[usize], adjacency: Adjacency) -> V
                 ),
                 _ => cube.is_simple_for(grid::configuration(&padded.data, x, &offsets), adjacency),
             }
-    })
+    }))
 }

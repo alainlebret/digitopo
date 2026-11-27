@@ -6,6 +6,11 @@ numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- The Rust API returns `Result` everywhere (`digitopo::Error`): bad arguments no longer panic. From Python, an error of the core raises `digitopo.DigitopoError`.
+- pink26's size limits (2^24 points for the grey-level operators, 2^25 for the watershed, 2^31 pixels for the 2D thinnings) are lifted: digitopo handles images up to about 4 x 10^9 points.
+
 Version 0.0.1 has not been published yet. It holds everything below.
 
 ### Added

@@ -32,6 +32,7 @@
 //!   branches one after the other, and the offset where each branch starts.
 
 use crate::Adjacency;
+use crate::error::{Error, Result, check_image};
 use crate::grid::{Padded, order};
 
 /// Kind of a branch (the codes of `digitopo.measure.BranchKind`).
@@ -257,13 +258,20 @@ pub fn branches(
     shape: &[usize],
     adjacency: Adjacency,
     spacing: &[f64],
-) -> Branches {
-    assert!(
-        shape.len() == 2 || shape.len() == 3,
-        "branches are defined in 2D and 3D"
-    );
-    assert_eq!(spacing.len(), shape.len());
-    assert!(skeleton.len() < u32::MAX as usize, "image too large");
+) -> Result<Branches> {
+    check_image(skeleton.len(), shape, 2..=3, "2D or 3D")?;
+    if spacing.len() != shape.len() {
+        return Err(Error::Argument(format!(
+            "spacing must have {} values, got {}",
+            shape.len(),
+            spacing.len()
+        )));
+    }
+    if spacing.iter().any(|&s| !(s.is_finite() && s > 0.0)) {
+        return Err(Error::Argument(
+            "spacing must hold positive finite values".into(),
+        ));
+    }
     let mut g = Graph::new(skeleton, shape, adjacency, spacing);
     let mut found: Vec<(Vec<usize>, f64, BranchKind)> = Vec::new();
     let points: Vec<usize> = g.padded.interior().filter(|&x| g.on_skeleton(x)).collect();
@@ -328,7 +336,7 @@ pub fn branches(
         result.kinds.push(kind);
         result.lengths.push(length);
     }
-    result
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -346,7 +354,7 @@ mod tests {
     #[test]
     fn a_segment_is_one_isolated_branch() {
         let skeleton = image(3, 8, &[(1, 1), (1, 2), (1, 3), (1, 4), (1, 5), (1, 6)]);
-        let b = branches(&skeleton, &[3, 8], Adjacency::Large, &[1.0, 1.0]);
+        let b = branches(&skeleton, &[3, 8], Adjacency::Large, &[1.0, 1.0]).unwrap();
         assert_eq!(b.len(), 1);
         assert_eq!(b.kinds[0], BranchKind::Isolated);
         assert!((b.lengths[0] - 5.0).abs() < 1e-12);
@@ -356,7 +364,7 @@ mod tests {
     #[test]
     fn a_diagonal_uses_the_spacing() {
         let skeleton = image(5, 5, &[(0, 0), (1, 1), (2, 2), (3, 3)]);
-        let b = branches(&skeleton, &[5, 5], Adjacency::Large, &[2.0, 1.0]);
+        let b = branches(&skeleton, &[5, 5], Adjacency::Large, &[2.0, 1.0]).unwrap();
         assert!((b.lengths[0] - 3.0 * 5f64.sqrt()).abs() < 1e-12);
     }
 
@@ -371,7 +379,8 @@ mod tests {
             &[11, 11],
             Adjacency::Large,
             &[1.0, 1.0],
-        );
+        )
+        .unwrap();
         assert_eq!(b.len(), 3);
         assert!(b.kinds.iter().all(|&k| k == BranchKind::Terminal));
         assert_eq!(b.labels[5 * 11 + 5], -1);
@@ -396,7 +405,8 @@ mod tests {
             &[9, 9],
             Adjacency::Small,
             &[1.0, 1.0],
-        );
+        )
+        .unwrap();
         assert_eq!(b.len(), 2);
         let cycle = (0..2).find(|&k| b.kinds[k] == BranchKind::Cycle).unwrap();
         assert_eq!(b.path(cycle).len(), 16);
@@ -418,7 +428,8 @@ mod tests {
             &[9, 9],
             Adjacency::Small,
             &[1.0, 1.0],
-        );
+        )
+        .unwrap();
         assert_eq!(
             b.kinds
                 .iter()
@@ -441,11 +452,12 @@ mod tests {
             &[3, 4],
             Adjacency::Large,
             &[1.0, 1.0],
-        );
+        )
+        .unwrap();
         assert_eq!((b.len(), b.kinds[0]), (1, BranchKind::Isolated));
         // A plus sign: four TERMINAL branches of one step each.
         let plus = image(5, 5, &[(2, 2), (1, 2), (3, 2), (2, 1), (2, 3)]);
-        let b = branches(&plus, &[5, 5], Adjacency::Small, &[1.0, 1.0]);
+        let b = branches(&plus, &[5, 5], Adjacency::Small, &[1.0, 1.0]).unwrap();
         assert_eq!(b.len(), 4);
         assert!(b.kinds.iter().all(|&k| k == BranchKind::Terminal));
     }
@@ -460,7 +472,8 @@ mod tests {
             &[6, 6],
             Adjacency::Large,
             &[1.0, 1.0],
-        );
+        )
+        .unwrap();
         assert_eq!((b.len(), b.kinds[0]), (1, BranchKind::Isolated));
         assert_eq!(b.path(0).len(), 7);
         assert!((b.lengths[0] - 6.0).abs() < 1e-12);

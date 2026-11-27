@@ -37,12 +37,10 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from digitopo import _core
-from digitopo._checks import DigitopoError
 
 __all__ = ["topological_watershed", "watershed_lines"]
 
 _CONNECTIVITIES = {2: (4, 8), 3: (6, 18, 26)}
-_MAX_POINTS = 1 << 25  # pink26's limit
 
 
 def _prepare_image(image: ArrayLike, connectivity: int) -> tuple[np.ndarray, int]:
@@ -62,8 +60,6 @@ def _prepare_image(image: ArrayLike, connectivity: int) -> tuple[np.ndarray, int
         raise ValueError(
             f"connectivity {connectivity} is not accepted for a {array.ndim}D image: use {allowed}"
         )
-    if array.size > _MAX_POINTS:
-        raise DigitopoError(f"image has {array.size} points, at most {_MAX_POINTS} are supported")
     return np.ascontiguousarray(array), connectivity
 
 

@@ -15,6 +15,7 @@
 //! For the small adjacency (4 or 6) the roles are swapped.
 
 use crate::Adjacency;
+use crate::error::{Result, check_image};
 use crate::grid::{Padded, configuration32};
 
 /// Neighbour graph of the 3^d - 1 neighbours of a point (d = 2 or 3).
@@ -222,10 +223,15 @@ fn map_points<T: Copy + Default + Send>(
     image: &[bool],
     shape: &[usize],
     f: impl Fn(bool, u32) -> T + Sync,
-) -> Vec<T> {
+) -> Result<Vec<T>> {
     let padded = Padded::new(image, shape);
     let offsets = padded.offsets();
-    padded.map(|x| f(padded.data[x], configuration32(&padded.data, x, &offsets)))
+    Ok(padded.map(|x| f(padded.data[x], configuration32(&padded.data, x, &offsets))))
+}
+
+/// The point functions handle 2D and 3D images.
+fn check(image: &[bool], shape: &[usize]) -> Result<()> {
+    check_image(image.len(), shape, 2..=3, "2D or 3D")
 }
 
 /// T and T bar of every point, object or background.
@@ -233,16 +239,20 @@ pub fn topological_numbers(
     image: &[bool],
     shape: &[usize],
     adjacency: Adjacency,
-) -> (Vec<u8>, Vec<u8>) {
+) -> Result<(Vec<u8>, Vec<u8>)> {
+    check(image, shape)?;
     let neighbourhood = Neighbourhood::new(shape.len());
-    map_points(image, shape, |_, c| neighbourhood.numbers32(c, adjacency))
-        .into_iter()
-        .unzip()
+    Ok(
+        map_points(image, shape, |_, c| neighbourhood.numbers32(c, adjacency))?
+            .into_iter()
+            .unzip(),
+    )
 }
 
 /// Codes of `PointType` (pink26): 0 background, 1 simple, 2 multiple,
 /// 3 separating, 4 isolated, 5 interior, 6 other. Rules applied in this order.
-pub fn point_types(image: &[bool], shape: &[usize], adjacency: Adjacency) -> Vec<u8> {
+pub fn point_types(image: &[bool], shape: &[usize], adjacency: Adjacency) -> Result<Vec<u8>> {
+    check(image, shape)?;
     let neighbourhood = Neighbourhood::new(shape.len());
     map_points(image, shape, |object, c| {
         if !object {
@@ -261,8 +271,8 @@ pub fn point_types(image: &[bool], shape: &[usize], adjacency: Adjacency) -> Vec
 
 /// Codes of `PointClass3D` (pink26), for a 26-connected 3D object:
 /// types A to I of Malandain, Bertrand and Ayache (1993), Table 1.
-pub fn point_classes_3d(image: &[bool], shape: &[usize]) -> Vec<u8> {
-    assert_eq!(shape.len(), 3);
+pub fn point_classes_3d(image: &[bool], shape: &[usize]) -> Result<Vec<u8>> {
+    check_image(image.len(), shape, 3..=3, "3D")?;
     let neighbourhood = Neighbourhood::new(3);
     map_points(image, shape, |object, c| {
         if !object {
@@ -283,7 +293,8 @@ pub fn point_classes_3d(image: &[bool], shape: &[usize]) -> Vec<u8> {
 }
 
 /// Object points with exactly one object neighbour.
-pub fn end_points(image: &[bool], shape: &[usize], adjacency: Adjacency) -> Vec<bool> {
+pub fn end_points(image: &[bool], shape: &[usize], adjacency: Adjacency) -> Result<Vec<bool>> {
+    check(image, shape)?;
     let neighbourhood = Neighbourhood::new(shape.len());
     map_points(image, shape, |object, c| {
         object && neighbourhood.neighbour_count(c, adjacency) == 1
@@ -291,7 +302,8 @@ pub fn end_points(image: &[bool], shape: &[usize], adjacency: Adjacency) -> Vec<
 }
 
 /// Object points with T = 2 and exactly two object neighbours.
-pub fn curve_points(image: &[bool], shape: &[usize], adjacency: Adjacency) -> Vec<bool> {
+pub fn curve_points(image: &[bool], shape: &[usize], adjacency: Adjacency) -> Result<Vec<bool>> {
+    check(image, shape)?;
     let neighbourhood = Neighbourhood::new(shape.len());
     map_points(image, shape, |object, c| {
         object
@@ -301,7 +313,8 @@ pub fn curve_points(image: &[bool], shape: &[usize], adjacency: Adjacency) -> Ve
 }
 
 /// Object points with at least three object neighbours.
-pub fn junction_points(image: &[bool], shape: &[usize], adjacency: Adjacency) -> Vec<bool> {
+pub fn junction_points(image: &[bool], shape: &[usize], adjacency: Adjacency) -> Result<Vec<bool>> {
+    check(image, shape)?;
     let neighbourhood = Neighbourhood::new(shape.len());
     map_points(image, shape, |object, c| {
         object && neighbourhood.neighbour_count(c, adjacency) >= 3
@@ -407,17 +420,18 @@ mod tests {
         }
         let shape = [11, 11];
         let ends: Vec<usize> = (0..121)
-            .filter(|&i| end_points(&y, &shape, Adjacency::Large)[i])
+            .filter(|&i| end_points(&y, &shape, Adjacency::Large).unwrap()[i])
             .collect();
         assert_eq!(ends, vec![2 * 11 + 2, 2 * 11 + 8, 8 * 11 + 5]);
         assert_eq!(
             curve_points(&y, &shape, Adjacency::Large)
+                .unwrap()
                 .iter()
                 .filter(|&&p| p)
                 .count(),
             6
         );
-        let junctions = junction_points(&y, &shape, Adjacency::Large);
+        let junctions = junction_points(&y, &shape, Adjacency::Large).unwrap();
         assert_eq!(
             (0..121).filter(|&i| junctions[i]).collect::<Vec<_>>(),
             vec![5 * 11 + 5]

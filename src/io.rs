@@ -731,7 +731,12 @@ pub fn write_pink<T: Sample>(shape: &[usize], values: &[T]) -> Result<Vec<u8>, P
         }
         pixels *= size as u64;
     }
-    assert_eq!(values.len() as u64, pixels);
+    if values.len() as u64 != pixels {
+        return fail(
+            ErrorKind::InvalidArgument,
+            format!("{} values for a shape of {pixels} pixels", values.len()),
+        );
+    }
     let mut header = format!("{}\n", T::MAGIC);
     let (rs, cs) = (shape[shape.len() - 1], shape[shape.len() - 2]);
     if shape.len() == 2 {

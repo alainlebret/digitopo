@@ -23,6 +23,7 @@
 //! keep their answer, no), which gives Pink's result with less work.
 
 use crate::Adjacency;
+use crate::error::{Error, Result, check_image, check_same};
 use crate::grid::{Grid, order};
 use crate::numbers::pink_masks;
 
@@ -333,7 +334,8 @@ pub fn mk2(
     shape: &[usize],
     max_steps: Option<usize>,
     inhibit: Option<&[bool]>,
-) -> Vec<bool> {
+) -> Result<Vec<bool>> {
+    check(image, shape, inhibit)?;
     let mut fr = Framed::new(image, shape);
     let inhibit = fr.framed_mask(inhibit);
     let n = fr.f.len();
@@ -384,7 +386,7 @@ pub fn mk2(
             }
         }
     }
-    fr.result()
+    Ok(fr.result())
 }
 
 /// lskelNK2b: ultimate asymmetric thinning.
@@ -393,7 +395,8 @@ pub fn nk2b(
     shape: &[usize],
     max_steps: Option<usize>,
     inhibit: Option<&[bool]>,
-) -> Vec<bool> {
+) -> Result<Vec<bool>> {
+    check(image, shape, inhibit)?;
     let mut fr = Framed::new(image, shape);
     let inhibit = fr.framed_mask(inhibit);
     let n = fr.f.len();
@@ -442,7 +445,7 @@ pub fn nk2b(
             }
         }
     }
-    fr.result()
+    Ok(fr.result())
 }
 
 /// lskelCK2: curvilinear symmetric thinning based on 1D isthmuses.
@@ -451,7 +454,8 @@ pub fn ck2(
     shape: &[usize],
     max_steps: Option<usize>,
     inhibit: Option<&[bool]>,
-) -> Vec<bool> {
+) -> Result<Vec<bool>> {
+    check(image, shape, inhibit)?;
     let mut fr = Framed::new(image, shape);
     let mut inhibit = fr.framed_mask(inhibit);
     let n = fr.f.len();
@@ -508,7 +512,7 @@ pub fn ck2(
             }
         }
     }
-    fr.result()
+    Ok(fr.result())
 }
 
 /// Pink's crossing_nb on an 8-bit mask: the transitions object -> background
@@ -566,8 +570,9 @@ fn classic_thinning(
 }
 
 /// lskelzhangwang: Zhang and Wang's parallel thinning (ICPR 1988).
-pub fn zhang_wang(image: &[bool], shape: &[usize], max_steps: Option<usize>) -> Vec<bool> {
-    classic_thinning(image, shape, max_steps, |fr, x| {
+pub fn zhang_wang(image: &[bool], shape: &[usize], max_steps: Option<usize>) -> Result<Vec<bool>> {
+    check(image, shape, None)?;
+    Ok(classic_thinning(image, shape, max_steps, |fr, x| {
         // zhangwang_match
         let mask = fr.mask(x);
         let n = mask.count_ones();
@@ -578,7 +583,7 @@ pub fn zhang_wang(image: &[bool], shape: &[usize], max_steps: Option<usize>) -> 
         let keep_north = fr.f[x - 2 * fr.rs] == 0 && v[2] != 0 && v[0] != 0 && v[4] != 0;
         let keep_east = fr.f[x + 2] == 0 && v[2] != 0 && v[0] != 0 && v[6] != 0;
         !(keep_north || keep_east)
-    })
+    }))
 }
 
 /// Guo and Hall's tests of lskelguohall on the neighbours `v` of x, with
@@ -615,12 +620,14 @@ pub fn guo_hall(
     shape: &[usize],
     variant: u8,
     max_steps: Option<usize>,
-) -> Vec<bool> {
-    assert!(
-        (1..=3).contains(&variant),
-        "Guo-Hall variant must be 1, 2 or 3"
-    );
-    classic_thinning(image, shape, max_steps, |fr, x| {
+) -> Result<Vec<bool>> {
+    check(image, shape, None)?;
+    if !(1..=3).contains(&variant) {
+        return Err(Error::Argument(format!(
+            "Guo-Hall variant must be 1, 2 or 3, got {variant}"
+        )));
+    }
+    Ok(classic_thinning(image, shape, max_steps, |fr, x| {
         let mask = fr.mask(x);
         let v: [bool; 8] = std::array::from_fn(|j| mask >> j & 1 != 0);
         let (q1, q2) = (fr.f[x - 2] != 0, fr.f[x + 2 * fr.rs] != 0);
@@ -644,5 +651,12 @@ pub fn guo_hall(
                     || guo_hall_b2(&v)
             }
         }
-    })
+    }))
+}
+
+/// Arguments of the thinnings of this module: a 2D image and an inhibit
+/// image of the same size.
+fn check(image: &[bool], shape: &[usize], inhibit: Option<&[bool]>) -> Result<()> {
+    check_image(image.len(), shape, 2..=2, "2D")?;
+    check_same("inhibit", inhibit, image.len())
 }

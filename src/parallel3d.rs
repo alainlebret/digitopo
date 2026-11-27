@@ -18,6 +18,7 @@
 //! by point. Ported from pink26's copy of Pink (CeCILL v2.0).
 
 use crate::Adjacency;
+use crate::error::{Result, check_image, check_same};
 use crate::grid::{Grid, cube_bit};
 use crate::numbers::{Neighbourhood, pink_masks};
 
@@ -572,7 +573,8 @@ pub fn mk3(
     shape: &[usize],
     max_steps: Option<usize>,
     inhibit: Option<&[bool]>,
-) -> Vec<bool> {
+) -> Result<Vec<bool>> {
+    check(image, shape, inhibit)?;
     let mut fr = Framed::new(image, shape);
     let inhibit = fr.framed_mask(inhibit);
     let (mut step, mut nonstab) = (0, true);
@@ -586,7 +588,7 @@ pub fn mk3(
         fr.scan(match0_all_blocks);
         nonstab = fr.remove(S_DCRUCIAL);
     }
-    fr.result()
+    Ok(fr.result())
 }
 
 /// lskelAMK3: ultimate asymmetric thinning.
@@ -595,7 +597,8 @@ pub fn amk3(
     shape: &[usize],
     max_steps: Option<usize>,
     inhibit: Option<&[bool]>,
-) -> Vec<bool> {
+) -> Result<Vec<bool>> {
+    check(image, shape, inhibit)?;
     let mut fr = Framed::new(image, shape);
     let inhibit = fr.framed_mask(inhibit);
     let (mut step, mut nonstab) = (0, true);
@@ -607,7 +610,7 @@ pub fn amk3(
         fr.scan(asym_match0_all_blocks);
         nonstab = fr.remove(S_SELECTED);
     }
-    fr.result()
+    Ok(fr.result())
 }
 
 /// lskelCK3a: curvilinear symmetric thinning based on 1D isthmuses.
@@ -616,7 +619,8 @@ pub fn ck3a(
     shape: &[usize],
     max_steps: Option<usize>,
     inhibit: Option<&[bool]>,
-) -> Vec<bool> {
+) -> Result<Vec<bool>> {
+    check(image, shape, inhibit)?;
     let mut fr = Framed::new(image, shape);
     let mut inhibit = fr.framed_mask(inhibit);
     let (mut step, mut nonstab) = (0, true);
@@ -646,7 +650,7 @@ pub fn ck3a(
         fr.scan(match0_all_blocks);
         nonstab = fr.remove(S_DCRUCIAL);
     }
-    fr.result()
+    Ok(fr.result())
 }
 
 /// lskelACK3a (n_earlysteps = 0): curvilinear asymmetric thinning.
@@ -655,7 +659,8 @@ pub fn ack3a(
     shape: &[usize],
     max_steps: Option<usize>,
     inhibit: Option<&[bool]>,
-) -> Vec<bool> {
+) -> Result<Vec<bool>> {
+    check(image, shape, inhibit)?;
     let mut fr = Framed::new(image, shape);
     let mut inhibit = fr.framed_mask(inhibit);
     let (mut step, mut nonstab) = (0, true);
@@ -682,7 +687,7 @@ pub fn ack3a(
         fr.scan(asym_match0_all_blocks);
         nonstab = fr.remove(S_SELECTED);
     }
-    fr.result()
+    Ok(fr.result())
 }
 
 /// lskelSK3: surface symmetric thinning based on 2D isthmuses.
@@ -691,7 +696,8 @@ pub fn sk3(
     shape: &[usize],
     max_steps: Option<usize>,
     inhibit: Option<&[bool]>,
-) -> Vec<bool> {
+) -> Result<Vec<bool>> {
+    check(image, shape, inhibit)?;
     let mut fr = Framed::new(image, shape);
     let mut inhibit = fr.framed_mask(inhibit);
     let (mut step, mut nonstab) = (0, true);
@@ -722,7 +728,14 @@ pub fn sk3(
         fr.scan(match0_all_blocks);
         nonstab = fr.remove(S_DCRUCIAL);
     }
-    fr.result()
+    Ok(fr.result())
+}
+
+/// Arguments of the thinnings of this module: a 3D image and an inhibit
+/// image of the same size.
+fn check(image: &[bool], shape: &[usize], inhibit: Option<&[bool]>) -> Result<()> {
+    check_image(image.len(), shape, 3..=3, "3D")?;
+    check_same("inhibit", inhibit, image.len())
 }
 
 #[cfg(test)]

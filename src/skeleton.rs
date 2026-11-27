@@ -19,6 +19,7 @@
 //! These details were read in pink26's copy of Pink (CeCILL v2.0). The
 //! simplicity test itself is the one of Couprie and Bertrand (2009).
 
+use crate::error::{Error, Result, check_image, check_same};
 use std::collections::VecDeque;
 
 use crate::Adjacency;
@@ -191,12 +192,8 @@ impl Thinning {
         priority: Option<&[i32]>,
         inhibit: Option<&[bool]>,
     ) -> Self {
-        assert!(
-            shape.len() == 2 || shape.len() == 3,
-            "skeletons are defined in 2D and 3D"
-        );
+        // The public functions checked the arguments (see `check_thinning`).
         let padded = Padded::new(image, shape);
-        assert!(padded.data.len() < u32::MAX as usize, "image too large");
         let mut flags: Vec<u8> = padded.data.iter().map(|&p| p as u8).collect();
         let priority = match priority {
             Some(p) => {
@@ -333,7 +330,8 @@ pub fn ultimate_skeleton(
     adjacency: Adjacency,
     priority: Option<&[i32]>,
     inhibit: Option<&[bool]>,
-) -> Vec<bool> {
+) -> Result<Vec<bool>> {
+    check_thinning(image, shape, priority, inhibit)?;
     let mut t = Thinning::new(image, shape, adjacency, priority, inhibit);
     let size = t.flags.len();
     let mut queue = PinkTree::new(t.capacity(true));
@@ -359,7 +357,7 @@ pub fn ultimate_skeleton(
             }
         }
     }
-    t.result()
+    Ok(t.result())
 }
 
 /// Curvilinear homotopic skeleton (Pink's lskelcurv and lskelcurv3d).
@@ -372,7 +370,8 @@ pub fn curvilinear_skeleton(
     adjacency: Adjacency,
     priority: Option<&[i32]>,
     inhibit: Option<&[bool]>,
-) -> Vec<bool> {
+) -> Result<Vec<bool>> {
+    check_thinning(image, shape, priority, inhibit)?;
     let mut t = Thinning::new(image, shape, adjacency, priority, inhibit);
     let size = t.flags.len();
     let three_d = shape.len() == 3;
@@ -422,7 +421,7 @@ pub fn curvilinear_skeleton(
                 }
             }
         }
-        return t.result();
+        return Ok(t.result());
     }
 
     // lskelcurv (2D) and lskelcurv3d with 6-connectivity: batches of equal key / 10.
@@ -470,7 +469,7 @@ pub fn curvilinear_skeleton(
             }
         }
     }
-    t.result()
+    Ok(t.result())
 }
 
 /// Shape kept by [`parallel_skeleton`].
@@ -491,11 +490,12 @@ pub fn parallel_skeleton(
     symmetric: bool,
     max_steps: Option<usize>,
     inhibit: Option<&[bool]>,
-) -> Option<Vec<bool>> {
+) -> Result<Vec<bool>> {
+    check_thinning(image, shape, None, inhibit)?;
     if max_steps == Some(0) {
-        return Some(image.to_vec());
+        return Ok(image.to_vec());
     }
-    match (shape.len(), kind, symmetric) {
+    let result = match (shape.len(), kind, symmetric) {
         (2, ParallelShape::Ultimate, true) => {
             Some(crate::parallel2d::mk2(image, shape, max_steps, inhibit))
         }
@@ -521,7 +521,27 @@ pub fn parallel_skeleton(
             Some(crate::parallel3d::sk3(image, shape, max_steps, inhibit))
         }
         _ => None,
+    };
+    match result {
+        Some(r) => r,
+        None => Err(Error::NotProvided(format!(
+            "parallel_skeleton does not provide {kind:?} with symmetric = {symmetric} in {}D",
+            shape.len()
+        ))),
     }
+}
+
+/// Arguments of the skeletons: a 2D or 3D image, and a priority and an
+/// inhibit image of the same size.
+fn check_thinning(
+    image: &[bool],
+    shape: &[usize],
+    priority: Option<&[i32]>,
+    inhibit: Option<&[bool]>,
+) -> Result<()> {
+    check_image(image.len(), shape, 2..=3, "2D or 3D")?;
+    check_same("priority", priority, image.len())?;
+    check_same("inhibit", inhibit, image.len())
 }
 
 #[cfg(test)]
@@ -545,7 +565,7 @@ mod tests {
     fn a_disk_shrinks_to_one_point() {
         let (image, shape) = disk(5);
         for adjacency in [Adjacency::Large, Adjacency::Small] {
-            let skeleton = ultimate_skeleton(&image, &shape, adjacency, None, None);
+            let skeleton = ultimate_skeleton(&image, &shape, adjacency, None, None).unwrap();
             assert_eq!(skeleton.iter().filter(|&&p| p).count(), 1);
         }
     }
@@ -561,12 +581,12 @@ mod tests {
             }
         }
         for adjacency in [Adjacency::Large, Adjacency::Small] {
-            let before = topology(&image, &shape, adjacency);
+            let before = topology(&image, &shape, adjacency).unwrap();
             for skeleton in [
-                ultimate_skeleton(&image, &shape, adjacency, None, None),
-                curvilinear_skeleton(&image, &shape, adjacency, None, None),
+                ultimate_skeleton(&image, &shape, adjacency, None, None).unwrap(),
+                curvilinear_skeleton(&image, &shape, adjacency, None, None).unwrap(),
             ] {
-                assert_eq!(topology(&skeleton, &shape, adjacency), before);
+                assert_eq!(topology(&skeleton, &shape, adjacency).unwrap(), before);
                 assert!(skeleton.iter().zip(&image).all(|(&s, &i)| !s || i));
             }
         }
@@ -579,7 +599,7 @@ mod tests {
         for c in 1..8 {
             bar[9 + c] = true;
         }
-        let skeleton = curvilinear_skeleton(&bar, &[3, 9], Adjacency::Large, None, None);
+        let skeleton = curvilinear_skeleton(&bar, &[3, 9], Adjacency::Large, None, None).unwrap();
         let row: Vec<bool> = skeleton[9..18].to_vec();
         assert_eq!(
             row,

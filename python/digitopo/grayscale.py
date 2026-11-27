@@ -127,18 +127,6 @@ def _prepare_condition(condition: ArrayLike | None, shape: tuple[int, ...]) -> n
     return array
 
 
-# Pink stores a point index in 24 bits (ENCODE); pink26 refuses larger images.
-_MAX_POINTS = 1 << 24
-
-
-def _check_size(array: np.ndarray) -> None:
-    """Pink's limit of 2^24 points (pink26 applies it to the four operators)."""
-    if array.size > _MAX_POINTS:
-        raise DigitopoError(
-            f"Pink's grayscale homotopic operators handle at most {_MAX_POINTS} points"
-        )
-
-
 def _check_homotopic(array: np.ndarray, connectivity: int) -> None:
     """The checks of pink26's C layer for the thinning, thickening and kernel."""
     check_extent(array)
@@ -153,7 +141,6 @@ def _check_homotopic(array: np.ndarray, connectivity: int) -> None:
         raise ValueError(
             f"connectivity of the minima of a {ndim}D image must be {allowed}, got {connectivity}"
         )
-    _check_size(array)
 
 
 def _check_lambda(array: np.ndarray, connectivity: int) -> None:
@@ -168,7 +155,6 @@ def _check_lambda(array: np.ndarray, connectivity: int) -> None:
             "connectivity of the minima of a 2D image must be 4 (or 8, not supported), "
             f"got {connectivity}"
         )
-    _check_size(array)
 
 
 def homotopic_thinning(
@@ -221,8 +207,9 @@ def homotopic_thinning(
         If ``image`` is not 2D or 3D, ``connectivity`` is not accepted, or
         ``condition`` has another shape than ``image``.
     digitopo.DigitopoError
-        If ``connectivity`` is 18 in 3D, or the image has more than 16777216
-        points (Pink's limit: 4096 x 4096, or 256 x 256 x 256).
+        If ``connectivity`` is 18 in 3D. (pink26 also refuses images of more
+        than 16777216 points, a limit of Pink's index encoding; digitopo has
+        no such limit.)
 
     See Also
     --------
@@ -520,8 +507,8 @@ def lambda_kernel(
         ``lambda_`` is outside [0, 255], or ``condition`` has another shape
         than ``image``.
     digitopo.DigitopoError
-        If ``connectivity`` is 8, the image is 3D, or the image has more than
-        16777216 points.
+        If ``connectivity`` is 8 or the image is 3D. (pink26 also refuses
+        images of more than 16777216 points; digitopo does not.)
 
     See Also
     --------

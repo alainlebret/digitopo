@@ -80,10 +80,9 @@ def test_argument_errors():
         grayscale.lambda_kernel(image, 4, 256)
 
 
-def test_size_limit():
-    # Pink's limit of 2^24 points; a broadcast view costs no memory here.
+def test_no_pink_size_limit():
+    # pink26 refuses more than 2^24 points (Pink's index encoding); digitopo
+    # does not. A constant image is its own kernel.
     big = np.broadcast_to(np.uint8(0), (4097, 4096))
-    with pytest.raises(digitopo.DigitopoError):
-        grayscale.homotopic_kernel(big, 4)
-    with pytest.raises(digitopo.DigitopoError):
-        grayscale.lambda_kernel(big, 4, 1)
+    assert not grayscale.homotopic_kernel(big, 4).any()
+    assert not grayscale.lambda_kernel(big, 4, 1).any()

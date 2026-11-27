@@ -27,12 +27,15 @@ fn read<'a>(mask: &'a Mask<'_>) -> (std::borrow::Cow<'a, [bool]>, Vec<usize>) {
     (data, mask.shape().to_vec())
 }
 
-fn adjacency(shape: &[usize], connectivity: u32) -> PyResult<Adjacency> {
+fn adjacency(py: Python<'_>, shape: &[usize], connectivity: u32) -> PyResult<Adjacency> {
     Adjacency::from_connectivity(shape.len(), connectivity).ok_or_else(|| {
-        PyValueError::new_err(format!(
-            "connectivity {connectivity} is not defined in {}D",
-            shape.len()
-        ))
+        raise(
+            py,
+            crate::Error::Connectivity {
+                connectivity,
+                dim: shape.len(),
+            },
+        )
     })
 }
 
@@ -40,16 +43,21 @@ fn write<'py, T: numpy::Element>(py: Python<'py>, data: Vec<T>, shape: &[usize])
     PyArray1::from_vec(py, data).reshape(shape)
 }
 
+/// A function of the core applied to every point of an image.
+type PerPoint<T> = fn(&[bool], &[usize], Adjacency) -> crate::Result<Vec<T>>;
+
 /// Runs `function(image, shape, adjacency)` without the GIL and returns an array.
 fn per_point<'py, T: numpy::Element + Send>(
     py: Python<'py>,
     mask: Mask<'py>,
     connectivity: u32,
-    function: fn(&[bool], &[usize], Adjacency) -> Vec<T>,
+    function: PerPoint<T>,
 ) -> Output<'py, T> {
     let (image, shape) = read(&mask);
-    let adjacency = adjacency(&shape, connectivity)?;
-    let result = py.detach(|| function(&image, &shape, adjacency));
+    let adjacency = adjacency(py, &shape, connectivity)?;
+    let result = py
+        .detach(|| function(&image, &shape, adjacency))
+        .map_err(|e| raise(py, e))?;
     write(py, result, &shape)
 }
 
@@ -88,40 +96,53 @@ fn _topological_numbers<'py>(
     connectivity: u32,
 ) -> PyResult<NumbersPair<'py>> {
     let (image, shape) = read(&mask);
-    let adjacency = adjacency(&shape, connectivity)?;
-    let (t, t_bar) = py.detach(|| crate::numbers::topological_numbers(&image, &shape, adjacency));
+    let adjacency = adjacency(py, &shape, connectivity)?;
+    let (t, t_bar) = py
+        .detach(|| crate::numbers::topological_numbers(&image, &shape, adjacency))
+        .map_err(|e| raise(py, e))?;
     Ok((write(py, t, &shape)?, write(py, t_bar, &shape)?))
 }
 
 #[pyfunction]
 fn _point_classes_3d<'py>(py: Python<'py>, mask: Mask<'py>) -> Output<'py, u8> {
     let (image, shape) = read(&mask);
-    let result = py.detach(|| crate::numbers::point_classes_3d(&image, &shape));
+    let result = py
+        .detach(|| crate::numbers::point_classes_3d(&image, &shape))
+        .map_err(|e| raise(py, e))?;
     write(py, result, &shape)
 }
 
 #[pyfunction]
 fn _euler_characteristic(py: Python<'_>, mask: Mask<'_>, connectivity: u32) -> PyResult<i64> {
     let (image, shape) = read(&mask);
-    let adjacency = adjacency(&shape, connectivity)?;
-    Ok(py.detach(|| crate::euler::euler_characteristic(&image, &shape, adjacency)))
+    let adjacency = adjacency(py, &shape, connectivity)?;
+    py.detach(|| crate::euler::euler_characteristic(&image, &shape, adjacency))
+        .map_err(|e| raise(py, e))
 }
 
 #[pyfunction]
 fn _topology(py: Python<'_>, mask: Mask<'_>, connectivity: u32) -> PyResult<(i64, i64, i64, i64)> {
     let (image, shape) = read(&mask);
-    let adjacency = adjacency(&shape, connectivity)?;
-    Ok(py.detach(|| crate::euler::topology(&image, &shape, adjacency)))
+    let adjacency = adjacency(py, &shape, connectivity)?;
+    py.detach(|| crate::euler::topology(&image, &shape, adjacency))
+        .map_err(|e| raise(py, e))
 }
 
 #[pyfunction]
 fn _squared_distance<'py>(py: Python<'py>, mask: Mask<'py>) -> Output<'py, i64> {
     let (image, shape) = read(&mask);
-    let result = py.detach(|| crate::distance::squared_distance(&image, &shape));
+    let result = py
+        .detach(|| crate::distance::squared_distance(&image, &shape))
+        .map_err(|e| raise(py, e))?;
     write(py, result, &shape)
 }
 
 /// A `digitopo.DigitopoError` (pink26 raises `Pink26Error` in the same cases).
+/// `digitopo.DigitopoError` (a ValueError) for an error of the Rust core.
+fn raise(py: Python<'_>, error: crate::Error) -> PyErr {
+    digitopo_error(py, &error.to_string())
+}
+
 fn digitopo_error(py: Python<'_>, message: &str) -> PyErr {
     let error = py
         .import("digitopo._checks")
@@ -139,11 +160,11 @@ fn _distance_map<'py>(py: Python<'py>, mask: Mask<'py>, kind: u32) -> Output<'py
     let (image, shape) = read(&mask);
     let kind = DistanceKind::from_code(kind)
         .filter(|k| k.accepts(shape.len()))
-        .ok_or_else(|| PyValueError::new_err(format!("distance kind {kind} does not apply")))?;
-    match py.detach(|| crate::distance::distance_map(&image, &shape, kind)) {
-        Some(result) => write(py, result, &shape),
-        None => Err(digitopo_error(py, "a distance does not fit in int32")),
-    }
+        .ok_or_else(|| digitopo_error(py, &format!("distance kind {kind} does not apply")))?;
+    let result = py
+        .detach(|| crate::distance::distance_map(&image, &shape, kind))
+        .map_err(|e| raise(py, e))?;
+    write(py, result, &shape)
 }
 
 /// The Python exception of a Pink file error, as pink26's binding raises it:
@@ -226,7 +247,8 @@ fn _write_pink_bytes<'py>(
     }
 }
 
-type Skeleton = fn(&[bool], &[usize], Adjacency, Option<&[i32]>, Option<&[bool]>) -> Vec<bool>;
+type Skeleton =
+    fn(&[bool], &[usize], Adjacency, Option<&[i32]>, Option<&[bool]>) -> crate::Result<Vec<bool>>;
 
 fn skeleton<'py>(
     py: Python<'py>,
@@ -237,21 +259,23 @@ fn skeleton<'py>(
     inhibit: Option<Mask<'py>>,
 ) -> Output<'py, bool> {
     let (image, shape) = read(&mask);
-    let adjacency = adjacency(&shape, connectivity)?;
+    let adjacency = adjacency(py, &shape, connectivity)?;
     let priority = priority.as_ref().map(|p| match p.as_slice() {
         Ok(slice) => std::borrow::Cow::Borrowed(slice),
         Err(_) => std::borrow::Cow::Owned(p.as_array().iter().copied().collect::<Vec<i32>>()),
     });
     let inhibit = inhibit.as_ref().map(|i| read(i).0);
-    let result = py.detach(|| {
-        function(
-            &image,
-            &shape,
-            adjacency,
-            priority.as_deref(),
-            inhibit.as_deref(),
-        )
-    });
+    let result = py
+        .detach(|| {
+            function(
+                &image,
+                &shape,
+                adjacency,
+                priority.as_deref(),
+                inhibit.as_deref(),
+            )
+        })
+        .map_err(|e| raise(py, e))?;
     write(py, result, &shape)
 }
 
@@ -308,7 +332,9 @@ fn _topological_watershed<'py>(
     connectivity: u32,
 ) -> Output<'py, u8> {
     let (data, shape) = read_u8(&image);
-    let result = py.detach(|| crate::watershed::topological_watershed(&data, &shape, connectivity));
+    let result = py
+        .detach(|| crate::watershed::topological_watershed(&data, &shape, connectivity))
+        .map_err(|e| raise(py, e))?;
     write(py, result, &shape)
 }
 
@@ -321,8 +347,9 @@ fn _watershed_lines<'py>(
 ) -> Output<'py, bool> {
     let (data, shape) = read_u8(&image);
     let (markers, _) = read(&markers);
-    let result =
-        py.detach(|| crate::watershed::watershed_lines(&data, &markers, &shape, connectivity));
+    let result = py
+        .detach(|| crate::watershed::watershed_lines(&data, &markers, &shape, connectivity))
+        .map_err(|e| raise(py, e))?;
     write(py, result, &shape)
 }
 
@@ -345,22 +372,19 @@ fn _parallel_skeleton<'py>(
         _ => ParallelShape::Surface,
     };
     let steps = (max_steps >= 0).then_some(max_steps as usize);
-    let result = py.detach(|| {
-        crate::skeleton::parallel_skeleton(
-            &image,
-            &shape,
-            kind,
-            symmetric,
-            steps,
-            inhibit.as_deref(),
-        )
-    });
-    match result {
-        Some(result) => write(py, result, &shape),
-        None => Err(PyValueError::new_err(
-            "this combination of shape and symmetry is not provided",
-        )),
-    }
+    let result = py
+        .detach(|| {
+            crate::skeleton::parallel_skeleton(
+                &image,
+                &shape,
+                kind,
+                symmetric,
+                steps,
+                inhibit.as_deref(),
+            )
+        })
+        .map_err(|e| raise(py, e))?;
+    write(py, result, &shape)
 }
 
 /// A negative `max_steps` runs until stability.
@@ -375,7 +399,9 @@ fn _zhang_wang_thinning<'py>(
     max_steps: i64,
 ) -> Output<'py, bool> {
     let (image, shape) = read(&mask);
-    let result = py.detach(|| crate::parallel2d::zhang_wang(&image, &shape, steps(max_steps)));
+    let result = py
+        .detach(|| crate::parallel2d::zhang_wang(&image, &shape, steps(max_steps)))
+        .map_err(|e| raise(py, e))?;
     write(py, result, &shape)
 }
 
@@ -387,8 +413,9 @@ fn _guo_hall_thinning<'py>(
     max_steps: i64,
 ) -> Output<'py, bool> {
     let (image, shape) = read(&mask);
-    let result =
-        py.detach(|| crate::parallel2d::guo_hall(&image, &shape, variant, steps(max_steps)));
+    let result = py
+        .detach(|| crate::parallel2d::guo_hall(&image, &shape, variant, steps(max_steps)))
+        .map_err(|e| raise(py, e))?;
     write(py, result, &shape)
 }
 
@@ -399,7 +426,7 @@ fn read_condition<'a>(condition: &'a Option<Gray<'_>>) -> Option<std::borrow::Co
     condition.as_ref().map(|c| read_u8(c).0)
 }
 
-type GraySteps = fn(&[u8], &[usize], u32, Option<&[u8]>, Option<u64>) -> Vec<u8>;
+type GraySteps = fn(&[u8], &[usize], u32, Option<&[u8]>, Option<u64>) -> crate::Result<Vec<u8>>;
 
 /// Thinning or thickening; a negative `max_steps` runs until stability.
 fn gray_steps<'py>(
@@ -413,7 +440,9 @@ fn gray_steps<'py>(
     let (data, shape) = read_u8(&image);
     let condition = read_condition(&condition);
     let steps = (max_steps >= 0).then_some(max_steps as u64);
-    let result = py.detach(|| function(&data, &shape, connectivity, condition.as_deref(), steps));
+    let result = py
+        .detach(|| function(&data, &shape, connectivity, condition.as_deref(), steps))
+        .map_err(|e| raise(py, e))?;
     write(py, result, &shape)
 }
 
@@ -453,9 +482,11 @@ fn _homotopic_kernel<'py>(
 ) -> Output<'py, u8> {
     let (data, shape) = read_u8(&image);
     let condition = read_condition(&condition);
-    let result = py.detach(|| {
-        crate::grayscale::homotopic_kernel(&data, &shape, connectivity, condition.as_deref())
-    });
+    let result = py
+        .detach(|| {
+            crate::grayscale::homotopic_kernel(&data, &shape, connectivity, condition.as_deref())
+        })
+        .map_err(|e| raise(py, e))?;
     write(py, result, &shape)
 }
 
@@ -469,8 +500,9 @@ fn _lambda_kernel<'py>(
 ) -> Output<'py, u8> {
     let (data, shape) = read_u8(&image);
     let condition = read_condition(&condition);
-    let result =
-        py.detach(|| crate::grayscale::lambda_kernel(&data, &shape, lambda_, condition.as_deref()));
+    let result = py
+        .detach(|| crate::grayscale::lambda_kernel(&data, &shape, lambda_, condition.as_deref()))
+        .map_err(|e| raise(py, e))?;
     write(py, result, &shape)
 }
 
@@ -492,13 +524,11 @@ fn _branches<'py>(
     spacing: Vec<f64>,
 ) -> PyResult<BranchArrays<'py>> {
     let (image, shape) = read(&mask);
-    let adjacency = adjacency(&shape, connectivity)?;
-    if spacing.len() != shape.len() {
-        return Err(PyValueError::new_err(
-            "spacing must have one value per axis",
-        ));
-    }
-    let b = py.detach(|| crate::measure::branches(&image, &shape, adjacency, &spacing));
+    let adjacency = adjacency(py, &shape, connectivity)?;
+    // The core checks the spacing (one positive value per axis).
+    let b = py
+        .detach(|| crate::measure::branches(&image, &shape, adjacency, &spacing))
+        .map_err(|e| raise(py, e))?;
     let points: Vec<i64> = b.points.iter().map(|&p| p as i64).collect();
     let counts: Vec<i64> = b.offsets.windows(2).map(|w| (w[1] - w[0]) as i64).collect();
     let kinds: Vec<u8> = b.kinds.iter().map(|&k| k as u8).collect();
