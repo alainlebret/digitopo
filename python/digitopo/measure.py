@@ -1,0 +1,172 @@
+# SPDX-License-Identifier: CECILL-2.1
+# Copyright (c) 2026 Alain Lebret. Distributed under the CeCILL v2.1 licence (see LICENSE).
+"""Measurements on skeletons: branches and their lengths (2D and 3D).
+
+This module is an addition of digitopo; it has no equivalent in pink26.
+
+A thin skeleton (for example the result of
+:func:`digitopo.skeleton.parallel_skeleton` with ``shape="curvilinear"``)
+is cut into branches at its nodes:
+
+* an *end point* has exactly one skeleton neighbour;
+* a *junction* is a connected group of points with three skeleton
+  neighbours or more: when two branches leave a junction through two sides
+  of a pixel that share a corner, several neighbouring points have three
+  neighbours, and they form one junction.
+
+A branch is the chain of points between two nodes, both included. Its
+length is the sum of the Euclidean distances between the centres of its
+successive points, in the units of ``spacing``: a step along an axis
+counts ``spacing[axis]``, a diagonal step the square root of the sum of the
+squares. This chain length overestimates oblique curves by a few percent
+(up to about 8 % for a straight line at 22.5 degrees in 2D).
+
+Two points of the skeleton are linked when they are neighbours for the
+connectivity and no other skeleton point lies in the box that they span
+(the *m-adjacency* of Gonzalez and Woods, extended to 3D): a staircase of
+an 8-connected skeleton is then a chain, not a row of junctions.
+"""
+
+from __future__ import annotations
+
+import enum
+from dataclasses import dataclass
+
+import numpy as np
+from numpy.typing import ArrayLike
+
+from digitopo import _core
+from digitopo._checks import prepare_image
+from digitopo.skeleton import ultimate_skeleton
+from digitopo.topology import end_points
+
+__all__ = ["BranchKind", "Branches", "branches"]
+
+
+class BranchKind(enum.IntEnum):
+    """Kind of a branch, as stored in :attr:`Branches.kind`.
+
+    TERMINAL (1): from an end point to a junction. INTERNAL (2): between two
+    junctions, possibly the same one (a loop on a junction). ISOLATED (3):
+    between two end points (a lone curve), or a single point. CYCLE (4): a
+    closed curve with no end point and no junction.
+    """
+
+    TERMINAL = 1
+    INTERNAL = 2
+    ISOLATED = 3
+    CYCLE = 4
+
+
+@dataclass(frozen=True)
+class Branches:
+    """Branches of a skeleton, as returned by :func:`branches`.
+
+    Attributes
+    ----------
+    start, end : numpy.ndarray
+        ``(n, ndim)`` integer coordinates of the first and last point of each
+        branch. A TERMINAL branch starts at its end point. For a CYCLE, the
+        start and the end are the same point.
+    length : numpy.ndarray
+        ``(n,)`` lengths, in the units of ``spacing``.
+    kind : numpy.ndarray
+        ``(n,)`` ``uint8`` codes of :class:`BranchKind`.
+    paths : list of numpy.ndarray
+        For each branch, the ``(m, ndim)`` coordinates of its points, in order.
+    labels : numpy.ndarray
+        ``int32`` image of the shape of the skeleton: 0 outside the
+        skeleton, ``k`` on the points of branch ``k - 1`` (labels start at 1),
+        -1 on the junction points, which belong to several branches.
+    skeleton : numpy.ndarray
+        The ``bool`` skeleton that was measured: the input, thinned when
+        ``thin=True``.
+    """
+
+    start: np.ndarray
+    end: np.ndarray
+    length: np.ndarray
+    kind: np.ndarray
+    paths: list
+    labels: np.ndarray
+    skeleton: np.ndarray
+
+    def __len__(self) -> int:
+        return len(self.length)
+
+    def count(self, kind: BranchKind) -> int:
+        """Number of branches of the given kind."""
+        return int((self.kind == kind).sum())
+
+
+def branches(
+    skeleton: ArrayLike,
+    connectivity: int,
+    spacing: ArrayLike | None = None,
+    thin: bool = True,
+) -> Branches:
+    """Cut a thin skeleton into branches and measure them.
+
+    Parameters
+    ----------
+    skeleton : array_like
+        2D or 3D array of ``bool`` or integers; any nonzero value is a
+        skeleton point. It should be thin (one point wide), as given by the
+        skeletons of :mod:`digitopo.skeleton`; on a thick object nearly every
+        point is a junction.
+    connectivity : int
+        Adjacency of the skeleton points: 4 or 8 in 2D, 6 or 26 in 3D. Use
+        the connectivity used to compute the skeleton.
+    spacing : array_like, optional
+        Physical size of a step along each axis, for example the voxel size
+        ``(dz, dy, dx)`` of a volume. By default 1 on every axis.
+    thin : bool, default True
+        Thin the skeleton first: remove its simple points, except its end
+        points (:func:`digitopo.skeleton.ultimate_skeleton` with the end
+        points inhibited). The topology and the end points are kept; the
+        points that make a curve two points thick, or a 2 x 2 block, go.
+        The symmetric parallel skeletons keep such points, which would
+        otherwise appear as junctions or small cycles. Set ``False`` for a
+        skeleton that is already thin.
+
+    Returns
+    -------
+    Branches
+
+    Examples
+    --------
+    A "Y" with three branches of 3 pixels around a centre:
+
+    >>> import numpy as np, digitopo
+    >>> y = np.zeros((11, 11), dtype=bool)
+    >>> y[5, 5] = True
+    >>> for k in (1, 2, 3):
+    ...     y[5 + k, 5] = y[5 - k, 5 - k] = y[5 - k, 5 + k] = True
+    >>> b = digitopo.measure.branches(y, 8)
+    >>> len(b), b.count(digitopo.measure.BranchKind.TERMINAL)
+    (3, 3)
+    >>> np.round(np.sort(b.length), 3).tolist()
+    [3.0, 4.243, 4.243]
+    """
+    binary, connectivity = prepare_image(skeleton, connectivity)
+    if thin:
+        binary = ultimate_skeleton(binary, connectivity, inhibit=end_points(binary, connectivity))
+    if spacing is None:
+        steps = np.ones(binary.ndim)
+    else:
+        steps = np.asarray(spacing, dtype=np.float64).reshape(-1)
+        if steps.shape != (binary.ndim,):
+            raise ValueError(f"spacing must have {binary.ndim} values, got {steps.size}")
+        if not np.all(np.isfinite(steps)) or np.any(steps <= 0):
+            raise ValueError("spacing must hold positive finite values")
+    points, counts, kinds, lengths, labels = _core._branches(binary, connectivity, steps.tolist())
+    coordinates = np.stack(np.unravel_index(points, binary.shape), axis=1) if len(points) else (
+        np.zeros((0, binary.ndim), dtype=np.intp))
+    bounds = np.concatenate([[0], np.cumsum(counts)]).astype(np.intp)
+    paths = [coordinates[bounds[k]:bounds[k + 1]] for k in range(len(counts))]
+    start = np.array([p[0] for p in paths], dtype=np.intp).reshape(-1, binary.ndim)
+    end = np.array([p[0] if kind == BranchKind.CYCLE else p[-1] for p, kind in zip(paths, kinds)],
+                   dtype=np.intp).reshape(-1, binary.ndim)
+    return Branches(
+        start=start, end=end, length=lengths, kind=kinds, paths=paths, labels=labels, skeleton=binary
+    )

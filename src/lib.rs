@@ -14,11 +14,14 @@
 //! * [`distance`]: exact squared Euclidean distance.
 //! * [`skeleton`]: ultimate and curvilinear homotopic skeletons (2D, 3D).
 //! * [`watershed`]: topological watershed and watershed lines (2D, 3D).
+//! * [`grayscale`]: homotopic thinning, thickening and kernels of grayscale images (2D, 3D).
 
 pub mod cube;
 pub mod distance;
 pub mod euler;
+pub mod grayscale;
 pub(crate) mod grid;
+pub mod measure;
 pub mod numbers;
 pub mod parallel2d;
 pub mod parallel3d;

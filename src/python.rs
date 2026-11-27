@@ -254,6 +254,122 @@ fn _parallel_skeleton<'py>(
     }
 }
 
+type Gray<'py> = PyReadonlyArrayDyn<'py, u8>;
+
+/// Data of an optional uint8 array (the condition image).
+fn read_condition<'a>(condition: &'a Option<Gray<'_>>) -> Option<std::borrow::Cow<'a, [u8]>> {
+    condition.as_ref().map(|c| read_u8(c).0)
+}
+
+type GraySteps = fn(&[u8], &[usize], u32, Option<&[u8]>, Option<u64>) -> Vec<u8>;
+
+/// Thinning or thickening; a negative `max_steps` runs until stability.
+fn gray_steps<'py>(
+    py: Python<'py>,
+    function: GraySteps,
+    image: Gray<'py>,
+    connectivity: u32,
+    condition: Option<Gray<'py>>,
+    max_steps: i64,
+) -> Output<'py, u8> {
+    let (data, shape) = read_u8(&image);
+    let condition = read_condition(&condition);
+    let steps = (max_steps >= 0).then_some(max_steps as u64);
+    let result = py.detach(|| function(&data, &shape, connectivity, condition.as_deref(), steps));
+    write(py, result, &shape)
+}
+
+#[pyfunction]
+#[pyo3(signature = (image, connectivity, condition, max_steps))]
+fn _homotopic_thinning<'py>(
+    py: Python<'py>,
+    image: Gray<'py>,
+    connectivity: u32,
+    condition: Option<Gray<'py>>,
+    max_steps: i64,
+) -> Output<'py, u8> {
+    let function = crate::grayscale::homotopic_thinning;
+    gray_steps(py, function, image, connectivity, condition, max_steps)
+}
+
+#[pyfunction]
+#[pyo3(signature = (image, connectivity, condition, max_steps))]
+fn _homotopic_thickening<'py>(
+    py: Python<'py>,
+    image: Gray<'py>,
+    connectivity: u32,
+    condition: Option<Gray<'py>>,
+    max_steps: i64,
+) -> Output<'py, u8> {
+    let function = crate::grayscale::homotopic_thickening;
+    gray_steps(py, function, image, connectivity, condition, max_steps)
+}
+
+#[pyfunction]
+#[pyo3(signature = (image, connectivity, condition))]
+fn _homotopic_kernel<'py>(
+    py: Python<'py>,
+    image: Gray<'py>,
+    connectivity: u32,
+    condition: Option<Gray<'py>>,
+) -> Output<'py, u8> {
+    let (data, shape) = read_u8(&image);
+    let condition = read_condition(&condition);
+    let result = py.detach(|| {
+        crate::grayscale::homotopic_kernel(&data, &shape, connectivity, condition.as_deref())
+    });
+    write(py, result, &shape)
+}
+
+#[pyfunction]
+#[pyo3(signature = (image, lambda_, condition))]
+fn _lambda_kernel<'py>(
+    py: Python<'py>,
+    image: Gray<'py>,
+    lambda_: u8,
+    condition: Option<Gray<'py>>,
+) -> Output<'py, u8> {
+    let (data, shape) = read_u8(&image);
+    let condition = read_condition(&condition);
+    let result =
+        py.detach(|| crate::grayscale::lambda_kernel(&data, &shape, lambda_, condition.as_deref()));
+    write(py, result, &shape)
+}
+
+/// Branches of a skeleton: (points, counts per branch, kinds, lengths, labels).
+#[pyfunction]
+fn _branches<'py>(
+    py: Python<'py>,
+    mask: Mask<'py>,
+    connectivity: u32,
+    spacing: Vec<f64>,
+) -> PyResult<(
+    Bound<'py, PyArray1<i64>>,
+    Bound<'py, PyArray1<i64>>,
+    Bound<'py, PyArray1<u8>>,
+    Bound<'py, PyArray1<f64>>,
+    Bound<'py, PyArrayDyn<i32>>,
+)> {
+    let (image, shape) = read(&mask);
+    let adjacency = adjacency(&shape, connectivity)?;
+    if spacing.len() != shape.len() {
+        return Err(PyValueError::new_err(
+            "spacing must have one value per axis",
+        ));
+    }
+    let b = py.detach(|| crate::measure::branches(&image, &shape, adjacency, &spacing));
+    let points: Vec<i64> = b.points.iter().map(|&p| p as i64).collect();
+    let counts: Vec<i64> = b.offsets.windows(2).map(|w| (w[1] - w[0]) as i64).collect();
+    let kinds: Vec<u8> = b.kinds.iter().map(|&k| k as u8).collect();
+    Ok((
+        PyArray1::from_vec(py, points),
+        PyArray1::from_vec(py, counts),
+        PyArray1::from_vec(py, kinds),
+        PyArray1::from_vec(py, b.lengths),
+        write(py, b.labels, &shape)?,
+    ))
+}
+
 #[pymodule]
 fn _core(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(_simple_points, module)?)?;
@@ -271,5 +387,10 @@ fn _core(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(_topological_watershed, module)?)?;
     module.add_function(wrap_pyfunction!(_watershed_lines, module)?)?;
     module.add_function(wrap_pyfunction!(_parallel_skeleton, module)?)?;
+    module.add_function(wrap_pyfunction!(_branches, module)?)?;
+    module.add_function(wrap_pyfunction!(_homotopic_thinning, module)?)?;
+    module.add_function(wrap_pyfunction!(_homotopic_thickening, module)?)?;
+    module.add_function(wrap_pyfunction!(_homotopic_kernel, module)?)?;
+    module.add_function(wrap_pyfunction!(_lambda_kernel, module)?)?;
     Ok(())
 }

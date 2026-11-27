@@ -64,19 +64,29 @@ Notes on lot 2:
 - `topological_watershed` and `watershed_lines` give pink26's results (Pink's lwshedtopo with pink26's second pass), with connectivity 4 or 8 in 2D and 6, 18 or 26 in 3D. The image has no frame, unlike the topology and skeleton functions.
 - `evaluation` has no equivalent in pink26. `topology_errors` returns signed differences (prediction minus reference) of global counts. `cl_dice` follows Shit et al. (CVPR 2021) with digitopo's curvilinear skeletons: the symmetric parallel one for connectivity 8 or 26, the sequential one for 4 or 6.
 
-## Lot 3: from topology to measurement
+## Lot 3: from topology to measurement (implemented)
 
 | Function | Returns | Use |
 | :--- | :--- | :--- |
-| `measure.branches(skeleton, connectivity, spacing=None)` | table: end points, length, kind (terminal, internal, cycle) | Physical lengths with diagonal steps and the `spacing` of volumes (chapter 12) |
+| `measure.branches(skeleton, connectivity, spacing=None, thin=True)` | `Branches` dataclass | Physical lengths with diagonal steps and the `spacing` of volumes (chapter 12) |
 | `grayscale.homotopic_thinning(image, connectivity, condition=None, max_steps=None)` | `uint8` array | Simplifying a grey-level image without changing its topology |
-| `grayscale.lambda_kernel(...)` | `uint8` array | Same signature as pink26 |
+| `grayscale.homotopic_thickening(image, connectivity, condition=None, max_steps=None)` | `uint8` array | The dual: raising constructible points |
+| `grayscale.homotopic_kernel(image, connectivity, condition=None)` | `uint8` array | Thinning until stability |
+| `grayscale.lambda_kernel(image, connectivity, lambda_, condition=None)` | `uint8` array | Kernel that also lowers peaks and passes of contrast at most lambda |
 
 ## Provenance
 
 The order in which the skeletons examine the points was read in pink26's copy of Pink (lskeletons.c, mcrbt.c, mccodimage.c, CeCILL v2.0): Pink's red-black tree with its reallocations, its direction codes and its neighbour order. digitopo reproduces them so that the results are identical; this part is therefore derived from Pink, which CeCILL v2.1 allows (article 12.3 of CeCILL v2.0). The simplicity test, the topological numbers, the Euler characteristic and the distance map are written from the articles.
 
+Decisions on `measure.branches` (2026-11-27):
+
+- Result: a frozen dataclass `Branches` with NumPy arrays `start`, `end` (`(n, ndim)` coordinates), `length` (`(n,)`, units of `spacing`), `kind` (`uint8` codes of `BranchKind`: TERMINAL 1, INTERNAL 2, ISOLATED 3, CYCLE 4), `paths` (list of `(m, ndim)` coordinates) and `labels` (`int32` image: 0 outside, k on branch k - 1, -1 on junctions); `len(b)` and `b.count(kind)`.
+- Length: raw chain length, the sum of the Euclidean distances between successive point centres, scaled by `spacing` (no Kulpa-type correction).
+- Nodes: end points (one neighbour) and junctions, a junction being a connected group of points with three neighbours or more. A closed curve without node is one CYCLE branch.
+- Links: m-adjacency (Gonzalez and Woods), extended to 3D: a diagonal link is dropped when another skeleton point lies in the box it spans, so that the staircases of 8- and 26-connected skeletons are chains.
+- `thin=True` (default): the skeleton is first thinned by `ultimate_skeleton` with its end points inhibited, which keeps its topology and its end points but removes the points that make it two points thick (symmetric parallel skeletons keep such points); the measured skeleton is returned in `Branches.skeleton`.
+- The `grayscale` module gives pink26's results; its Rust code was restructured (one generic implementation for 2D, 3D and both directions, a bucket queue, one byte of flags per point), see the documentation of `src/grayscale.rs`.
+
 ## Open points
 
-- `measure.branches`: return type (NumPy structured array, dict of arrays, or a small dataclass) and treatment of cycles without end points.
-- The sequential skeletons use one core; the parallel skeletons (critical kernels, lot 2) will use all of them.
+- All the skeletons run on one core. The parallel skeletons (critical kernels) remove points in parallel steps, but digitopo scans each step in Pink's raster order, as Pink does; several of these scans could run on all cores without changing the result (for example the simplicity pass of lskelMK2).

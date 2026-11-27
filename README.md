@@ -2,7 +2,7 @@
 
 Digital topology operators for binary images in 2D, 3D and 4D, written in Rust with a NumPy interface.
 
-Status: 0.0.1, lots 1 and 2 of `docs/API.md`.
+Status: 0.0.1, lots 1 to 3 of `docs/API.md`.
 
 ## What it does
 
@@ -13,7 +13,9 @@ The public API is the one of pink26 (same modules, functions, parameters and cod
 | `digitopo.topology` | `topological_numbers`, `simple_points` (2D to 4D), `point_types`, `point_classes_3d`, `end_points`, `curve_points`, `junction_points`, `euler_characteristic`, `topology` |
 | `digitopo.skeleton` | `ultimate_skeleton`, `curvilinear_skeleton` (with `priority` and `inhibit`), `parallel_skeleton` (critical kernels: ultimate, curvilinear, surface; symmetric or not) |
 | `digitopo.watershed` | `topological_watershed`, `watershed_lines` |
+| `digitopo.grayscale` | `homotopic_thinning`, `homotopic_thickening`, `homotopic_kernel`, `lambda_kernel` |
 | `digitopo.evaluation` | `topology_errors`, `cl_dice` (no equivalent in pink26) |
+| `digitopo.measure` | `branches`: branches of a skeleton, their kinds and physical lengths (no equivalent in pink26) |
 
 The connectivity of the object is mandatory: 4 or 8 in 2D, 6 or 26 in 3D (8 or 80 in 4D for `simple_points`); the background uses the complementary one. 18 is refused.
 
@@ -56,6 +58,10 @@ Speed on a laptop with 11 cores (Apple silicon), best of 5 runs, `benches/compar
 | 2D 1024 x 1024 | `topological_watershed` | 0.65 s | | 0.38 s |
 | 3D 128^3 | `topological_watershed` | 6.23 s | | 3.56 s |
 | 3D 128^3 | `watershed_lines` | 5.14 s | | 3.15 s |
+| 2D 1024 x 1024 | `homotopic_kernel` (4) | 0.10 s | 0.12 s | |
+| 2D 1024 x 1024 | `lambda_kernel` (4, lambda 10) | 0.36 s | 0.21 s | |
+| 3D 128^3 | `homotopic_kernel` (26) | 20.8 s | 2.6 s | |
+| 3D 128^3 | `homotopic_thinning` (26) | 131 s | 17.1 s | |
 
 The point-by-point functions, the Euler characteristic and the distance map run on all cores (rayon); set `RAYON_NUM_THREADS` to limit them. The sequential skeletons follow Pink's order point after point and use one core, apart from their distance map.
 

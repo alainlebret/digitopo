@@ -9,7 +9,10 @@ that code written for one runs with the other:
   classes, end, curve and junction points, Euler characteristic, topology;
 * :mod:`digitopo.skeleton`: ultimate and curvilinear homotopic skeletons;
 * :mod:`digitopo.watershed`: topological watershed and watershed lines;
-* :mod:`digitopo.evaluation`: topological evaluation of a segmentation.
+* :mod:`digitopo.grayscale`: homotopic thinning, thickening and kernels of
+  grayscale images;
+* :mod:`digitopo.evaluation`: topological evaluation of a segmentation;
+* :mod:`digitopo.measure`: branches of a skeleton and their lengths.
 
 Arrays are 2D ``(rows, columns)`` or 3D ``(depth, rows, columns)`` (4D for
 :func:`digitopo.topology.simple_points`). Any nonzero value is an object
@@ -18,8 +21,16 @@ object is mandatory: 4 or 8 in 2D, 6 or 26 in 3D (8 or 80 in 4D); the
 background uses the complementary one.
 """
 
-from digitopo import evaluation, skeleton, topology, watershed
+from digitopo import evaluation, grayscale, measure, skeleton, topology, watershed
 from digitopo._checks import DigitopoError
 
-__all__ = ["DigitopoError", "evaluation", "skeleton", "topology", "watershed"]
+__all__ = [
+    "DigitopoError",
+    "evaluation",
+    "grayscale",
+    "measure",
+    "skeleton",
+    "topology",
+    "watershed",
+]
 __version__ = "0.0.1"
