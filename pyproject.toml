@@ -4,13 +4,26 @@ build-backend = "maturin"
 
 [project]
 name = "digitopo"
-version = "0.0.1"
+# The version is the one of Cargo.toml.
+dynamic = ["version"]
 description = "Digital topology operators (simple points, homotopic thinning) in 2D, 3D and 4D, in Rust"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = ["numpy>=1.24"]
 license = "CECILL-2.1"
 license-files = ["LICENSE", "LICENCE-fr"]
+keywords = ["digital topology", "skeleton", "simple points", "watershed", "image processing"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Education",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Rust",
+    "Topic :: Scientific/Engineering :: Image Processing",
+]
 
 [project.optional-dependencies]
 test = ["pytest", "hypothesis", "scipy", "scikit-image"]

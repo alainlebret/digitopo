@@ -74,8 +74,10 @@ In 3D, the simplicity test uses Bertrand's topological numbers with early exits,
 ```
 cargo test --release              # Rust tests
 pip install -e ".[test]"          # build the extension (maturin) and install
-pytest                            # Python tests
+pytest                            # Python tests (the pink26 oracle tests need pink26)
 ```
+
+Continuous integration, wheels for Linux, macOS and Windows, and releases: see `docs/RELEASING.md`.
 
 ## Licence
 

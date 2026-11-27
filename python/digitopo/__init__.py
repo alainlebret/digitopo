@@ -34,6 +34,7 @@ from digitopo import (
     watershed,
 )
 from digitopo._checks import DigitopoError
+from digitopo._core import __version__
 
 __all__ = [
     "DigitopoError",
@@ -46,4 +47,3 @@ __all__ = [
     "topology",
     "watershed",
 ]
-__version__ = "0.0.1"

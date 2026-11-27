@@ -78,12 +78,15 @@ fn _junction_points<'py>(py: Python<'py>, mask: Mask<'py>, connectivity: u32) ->
     per_point(py, mask, connectivity, crate::numbers::junction_points)
 }
 
+/// (T, T bar) of `_topological_numbers`.
+type NumbersPair<'py> = (Bound<'py, PyArrayDyn<u8>>, Bound<'py, PyArrayDyn<u8>>);
+
 #[pyfunction]
 fn _topological_numbers<'py>(
     py: Python<'py>,
     mask: Mask<'py>,
     connectivity: u32,
-) -> PyResult<(Bound<'py, PyArrayDyn<u8>>, Bound<'py, PyArrayDyn<u8>>)> {
+) -> PyResult<NumbersPair<'py>> {
     let (image, shape) = read(&mask);
     let adjacency = adjacency(&shape, connectivity)?;
     let (t, t_bar) = py.detach(|| crate::numbers::topological_numbers(&image, &shape, adjacency));
@@ -471,6 +474,15 @@ fn _lambda_kernel<'py>(
     write(py, result, &shape)
 }
 
+/// (points, counts per branch, kinds, lengths, labels) of `_branches`.
+type BranchArrays<'py> = (
+    Bound<'py, PyArray1<i64>>,
+    Bound<'py, PyArray1<i64>>,
+    Bound<'py, PyArray1<u8>>,
+    Bound<'py, PyArray1<f64>>,
+    Bound<'py, PyArrayDyn<i32>>,
+);
+
 /// Branches of a skeleton: (points, counts per branch, kinds, lengths, labels).
 #[pyfunction]
 fn _branches<'py>(
@@ -478,13 +490,7 @@ fn _branches<'py>(
     mask: Mask<'py>,
     connectivity: u32,
     spacing: Vec<f64>,
-) -> PyResult<(
-    Bound<'py, PyArray1<i64>>,
-    Bound<'py, PyArray1<i64>>,
-    Bound<'py, PyArray1<u8>>,
-    Bound<'py, PyArray1<f64>>,
-    Bound<'py, PyArrayDyn<i32>>,
-)> {
+) -> PyResult<BranchArrays<'py>> {
     let (image, shape) = read(&mask);
     let adjacency = adjacency(&shape, connectivity)?;
     if spacing.len() != shape.len() {
@@ -507,6 +513,8 @@ fn _branches<'py>(
 
 #[pymodule]
 fn _core(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    // The single source of the version is Cargo.toml.
+    module.add("__version__", env!("CARGO_PKG_VERSION"))?;
     module.add_function(wrap_pyfunction!(_simple_points, module)?)?;
     module.add_function(wrap_pyfunction!(_topological_numbers, module)?)?;
     module.add_function(wrap_pyfunction!(_point_types, module)?)?;

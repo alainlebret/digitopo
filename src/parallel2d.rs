@@ -468,9 +468,8 @@ pub fn ck2(
         }
         for i in 0..n {
             if fr.f[i] != 0 {
-                if is_simple_flag(fr.f[i]) && mc_match1(fr.vois(i)) {
-                    inhibit[i] = I_INHIBIT;
-                } else if fr.t8(i) > 1 {
+                // Pink: a simple point matching mc_match1, else a point with t8 > 1.
+                if (is_simple_flag(fr.f[i]) && mc_match1(fr.vois(i))) || fr.t8(i) > 1 {
                     inhibit[i] = I_INHIBIT;
                 }
             }
