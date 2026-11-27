@@ -23,7 +23,7 @@ use std::collections::VecDeque;
 
 use crate::Adjacency;
 use crate::cube::Cube;
-use crate::grid::Padded;
+use crate::grid::{Grid, Padded, order};
 use crate::numbers::Neighbourhood;
 use crate::pink_rbt::PinkTree;
 
@@ -44,37 +44,18 @@ struct PinkOrder {
 }
 
 impl PinkOrder {
-    fn new(strides: &[isize]) -> Self {
-        let dim = strides.len();
-        let rs = strides[dim - 2]; // one row
-        let plane = [1, 1 - rs, -rs, -rs - 1, -1, -1 + rs, rs, rs + 1];
-        if dim == 2 {
-            return PinkOrder {
-                all: plane.to_vec(),
-                faces: vec![1, -rs, -1, rs],
-                north: -rs,
-                south: rs,
-                east: 1,
-                west: -1,
-                front: 0,
-                back: 0,
-            };
-        }
-        let ps = strides[0]; // one plane
-        let mut all: Vec<isize> = plane.iter().map(|&o| ps + o).collect();
-        all.push(ps);
-        all.extend(plane);
-        all.extend(plane.iter().map(|&o| -ps + o));
-        all.push(-ps);
+    fn new(grid: &Grid) -> Self {
+        let three_d = grid.dim == 3;
+        let offset = |d| grid.offset(d);
         PinkOrder {
-            all,
-            faces: vec![1, -rs, -1, rs, -ps, ps],
-            north: -rs,
-            south: rs,
-            east: 1,
-            west: -1,
-            front: -ps,
-            back: ps,
+            all: grid.offsets(&order::pink(if three_d { 26 } else { 8 })),
+            faces: grid.offsets(&order::pink(if three_d { 6 } else { 4 })),
+            north: offset([0, -1, 0]),
+            south: offset([0, 1, 0]),
+            east: offset([0, 0, 1]),
+            west: offset([0, 0, -1]),
+            front: if three_d { offset([-1, 0, 0]) } else { 0 },
+            back: if three_d { offset([1, 0, 0]) } else { 0 },
         }
     }
 
@@ -237,7 +218,7 @@ impl Thinning {
             }
         }
         let offsets = padded.offsets();
-        let order = PinkOrder::new(&padded.strides);
+        let order = PinkOrder::new(&padded.grid);
         // Bits of the configuration that hold the six (four) face neighbours,
         // in typedir's order: north, south, east, west, front, back.
         let mut face_offsets = vec![order.north, order.south, order.east, order.west];
@@ -341,7 +322,7 @@ impl Thinning {
     }
 
     fn result(&self) -> Vec<bool> {
-        self.padded.map(|x| self.flags[x] & OBJECT != 0)
+        self.padded.gather(|x| self.flags[x] & OBJECT != 0)
     }
 }
 

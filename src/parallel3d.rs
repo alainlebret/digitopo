@@ -18,8 +18,8 @@
 //! by point. Ported from pink26's copy of Pink (CeCILL v2.0).
 
 use crate::Adjacency;
-use crate::cube::neighbour_bit;
-use crate::numbers::Neighbourhood;
+use crate::grid::{Grid, cube_bit};
+use crate::numbers::{Neighbourhood, pink_masks};
 
 const S_OBJECT: u8 = 1;
 const S_SIMPLE: u8 = 2;
@@ -109,31 +109,8 @@ struct Tables {
 
 impl Tables {
     fn new() -> Self {
-        let neighbourhood = Neighbourhood::new(2);
-        // Pink's mask order as (drow, dcolumn).
-        let offsets: [(i32, i32); 8] = [
-            (0, 1),
-            (-1, 1),
-            (-1, 0),
-            (-1, -1),
-            (0, -1),
-            (1, -1),
-            (1, 0),
-            (1, 1),
-        ];
-        let mut topo2d = [(0u8, 0u8); 256];
-        for (t, entry) in topo2d.iter_mut().enumerate() {
-            let mut config = 0u32;
-            for (j, &(dr, dc)) in offsets.iter().enumerate() {
-                if t >> j & 1 != 0 {
-                    // Cube code: digit of axis 0 (rows) + 3 * digit of axis 1 (columns).
-                    config |= 1 << neighbour_bit((dr + 1) as usize + 3 * (dc + 1) as usize, 4);
-                }
-            }
-            *entry = neighbourhood.numbers32(config, Adjacency::Large);
-        }
         Tables {
-            topo2d,
+            topo2d: pink_masks().numbers,
             blocks: blocks(),
         }
     }
@@ -438,6 +415,7 @@ fn asym_match0_all_blocks(v: &mut Vois, tb: &Tables) -> bool {
 // ---------------------------------------------------------------------
 
 struct Framed {
+    grid: Grid,
     f: Vec<u8>,
     rs: usize,
     ps: usize,
@@ -452,33 +430,21 @@ struct Framed {
 
 impl Framed {
     fn new(image: &[bool], shape: &[usize]) -> Self {
-        let (depth, rows, columns) = (shape[0], shape[1], shape[2]);
-        assert_eq!(image.len(), depth * rows * columns);
-        let rs = columns + 2 * FRAME;
-        let ps = rs * (rows + 2 * FRAME);
-        let n = ps * (depth + 2 * FRAME);
-        let mut f = vec![0u8; n];
-        for z in 0..depth {
-            for r in 0..rows {
-                for c in 0..columns {
-                    if image[(z * rows + r) * columns + c] {
-                        f[(z + FRAME) * ps + (r + FRAME) * rs + c + FRAME] = S_OBJECT;
-                    }
-                }
-            }
-        }
-        let (rsi, psi) = (rs as isize, ps as isize);
+        let grid = Grid::new(shape, FRAME);
+        let object: Vec<u8> = image.iter().map(|&p| p as u8 * S_OBJECT).collect();
+        let f = grid.frame_copy(&object, 0);
+        let (rs, ps, n) = (grid.shape[2], grid.shape[1] * grid.shape[2], grid.len());
         let mut vois = [0isize; 27];
         let mut bits = [0u32; 26];
         for (j, &(dz, dr, dc)) in VOIS.iter().enumerate() {
-            vois[j] = dz as isize * psi + dr as isize * rsi + dc as isize;
+            let d = [dz as isize, dr as isize, dc as isize];
+            vois[j] = grid.offset(d);
             if j < 26 {
-                // Cube code: digit of axis 0 (planes) + 3 * axis 1 (rows) + 9 * axis 2 (columns).
-                let k = (dz + 1) as usize + 3 * (dr + 1) as usize + 9 * (dc + 1) as usize;
-                bits[j] = neighbour_bit(k, 13) as u32;
+                bits[j] = cube_bit(3, d);
             }
         }
         Framed {
+            grid,
             f,
             rs,
             ps,
@@ -490,37 +456,23 @@ impl Framed {
         }
     }
 
-    fn framed_mask(&self, mask: Option<&[bool]>, shape: &[usize]) -> Vec<u8> {
-        let mut out = vec![0u8; self.n];
-        if let Some(mask) = mask {
-            let (depth, rows, columns) = (shape[0], shape[1], shape[2]);
-            for z in 0..depth {
-                for r in 0..rows {
-                    for c in 0..columns {
-                        let x = (z + FRAME) * self.ps + (r + FRAME) * self.rs + c + FRAME;
-                        // pink26: the inhibit image is restricted to the object.
-                        if mask[(z * rows + r) * columns + c] && self.f[x] != 0 {
-                            out[x] = 1;
-                        }
-                    }
+    /// The caller's inhibit image, restricted to the object (as pink26 does).
+    fn framed_mask(&self, mask: Option<&[bool]>) -> Vec<u8> {
+        match mask {
+            Some(mask) => {
+                let mask: Vec<u8> = mask.iter().map(|&m| m as u8).collect();
+                let mut out = self.grid.frame_copy(&mask, 0);
+                for (o, &v) in out.iter_mut().zip(&self.f) {
+                    *o &= (v != 0) as u8;
                 }
+                out
             }
+            None => vec![0u8; self.n],
         }
-        out
     }
 
-    fn result(&self, shape: &[usize]) -> Vec<bool> {
-        let (depth, rows, columns) = (shape[0], shape[1], shape[2]);
-        let mut out = vec![false; depth * rows * columns];
-        for z in 0..depth {
-            for r in 0..rows {
-                for c in 0..columns {
-                    out[(z * rows + r) * columns + c] =
-                        self.f[(z + FRAME) * self.ps + (r + FRAME) * self.rs + c + FRAME] != 0;
-                }
-            }
-        }
-        out
+    fn result(&self) -> Vec<bool> {
+        self.grid.gather(|x| self.f[x] != 0)
     }
 
     /// Points of the border of the framed image (no 3 x 3 x 3 neighbourhood).
@@ -622,7 +574,7 @@ pub fn mk3(
     inhibit: Option<&[bool]>,
 ) -> Vec<bool> {
     let mut fr = Framed::new(image, shape);
-    let inhibit = fr.framed_mask(inhibit, shape);
+    let inhibit = fr.framed_mask(inhibit);
     let (mut step, mut nonstab) = (0, true);
     while nonstab && step < steps(max_steps) {
         step += 1;
@@ -634,7 +586,7 @@ pub fn mk3(
         fr.scan(match0_all_blocks);
         nonstab = fr.remove(S_DCRUCIAL);
     }
-    fr.result(shape)
+    fr.result()
 }
 
 /// lskelAMK3: ultimate asymmetric thinning.
@@ -645,7 +597,7 @@ pub fn amk3(
     inhibit: Option<&[bool]>,
 ) -> Vec<bool> {
     let mut fr = Framed::new(image, shape);
-    let inhibit = fr.framed_mask(inhibit, shape);
+    let inhibit = fr.framed_mask(inhibit);
     let (mut step, mut nonstab) = (0, true);
     while nonstab && step < steps(max_steps) {
         step += 1;
@@ -655,7 +607,7 @@ pub fn amk3(
         fr.scan(asym_match0_all_blocks);
         nonstab = fr.remove(S_SELECTED);
     }
-    fr.result(shape)
+    fr.result()
 }
 
 /// lskelCK3a: curvilinear symmetric thinning based on 1D isthmuses.
@@ -666,7 +618,7 @@ pub fn ck3a(
     inhibit: Option<&[bool]>,
 ) -> Vec<bool> {
     let mut fr = Framed::new(image, shape);
-    let mut inhibit = fr.framed_mask(inhibit, shape);
+    let mut inhibit = fr.framed_mask(inhibit);
     let (mut step, mut nonstab) = (0, true);
     while nonstab && step < steps(max_steps) {
         step += 1;
@@ -694,7 +646,7 @@ pub fn ck3a(
         fr.scan(match0_all_blocks);
         nonstab = fr.remove(S_DCRUCIAL);
     }
-    fr.result(shape)
+    fr.result()
 }
 
 /// lskelACK3a (n_earlysteps = 0): curvilinear asymmetric thinning.
@@ -705,7 +657,7 @@ pub fn ack3a(
     inhibit: Option<&[bool]>,
 ) -> Vec<bool> {
     let mut fr = Framed::new(image, shape);
-    let mut inhibit = fr.framed_mask(inhibit, shape);
+    let mut inhibit = fr.framed_mask(inhibit);
     let (mut step, mut nonstab) = (0, true);
     while nonstab && step < steps(max_steps) {
         step += 1;
@@ -730,7 +682,7 @@ pub fn ack3a(
         fr.scan(asym_match0_all_blocks);
         nonstab = fr.remove(S_SELECTED);
     }
-    fr.result(shape)
+    fr.result()
 }
 
 /// lskelSK3: surface symmetric thinning based on 2D isthmuses.
@@ -741,7 +693,7 @@ pub fn sk3(
     inhibit: Option<&[bool]>,
 ) -> Vec<bool> {
     let mut fr = Framed::new(image, shape);
-    let mut inhibit = fr.framed_mask(inhibit, shape);
+    let mut inhibit = fr.framed_mask(inhibit);
     let (mut step, mut nonstab) = (0, true);
     while nonstab && step < steps(max_steps) {
         step += 1;
@@ -770,7 +722,7 @@ pub fn sk3(
         fr.scan(match0_all_blocks);
         nonstab = fr.remove(S_DCRUCIAL);
     }
-    fr.result(shape)
+    fr.result()
 }
 
 #[cfg(test)]

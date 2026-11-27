@@ -22,101 +22,32 @@
 //! The image has no frame: a neighbour outside the array does not exist.
 //! These details were read in pink26's copy of Pink (CeCILL v2.0).
 
-use std::collections::VecDeque;
+use crate::grid::{Neighbours, order};
+use crate::queue::BucketQueue;
 
 const NDG_MAX: u8 = 255;
 
-/// Neighbour offsets (dz, dy, dx) in Pink's order for a connectivity.
-fn pink_neighbours(connectivity: u32) -> Vec<(i32, i32, i32)> {
-    // voisin: E, NE, N, NW, W, SW, S, SE (dy = -1 is north).
-    let plane: [(i32, i32); 8] = [
-        (0, 1),
-        (-1, 1),
-        (-1, 0),
-        (-1, -1),
-        (0, -1),
-        (1, -1),
-        (1, 0),
-        (1, 1),
-    ];
-    let faces: [(i32, i32); 4] = [(0, 1), (-1, 0), (0, -1), (1, 0)]; // E, N, W, S
-    let in_plane = |dz: i32, list: &[(i32, i32)]| {
-        list.iter()
-            .map(move |&(dy, dx)| (dz, dy, dx))
-            .collect::<Vec<_>>()
-    };
-    match connectivity {
-        4 => in_plane(0, &faces),
-        8 => in_plane(0, &plane),
-        6 => {
-            let mut n = in_plane(0, &faces);
-            n.extend([(-1, 0, 0), (1, 0, 0)]); // DEVANT (-plane), DERRIERE (+plane)
-            n
-        }
-        18 => {
-            let mut n = in_plane(1, &faces);
-            n.push((1, 0, 0));
-            n.extend(in_plane(0, &plane));
-            n.extend(in_plane(-1, &faces));
-            n.push((-1, 0, 0));
-            n
-        }
-        26 => {
-            let mut n = in_plane(1, &plane);
-            n.push((1, 0, 0));
-            n.extend(in_plane(0, &plane));
-            n.extend(in_plane(-1, &plane));
-            n.push((-1, 0, 0));
-            n
-        }
-        _ => panic!("connectivity {connectivity} is not defined"),
-    }
-}
-
-/// Grid of the image (depth 1 in 2D) and the neighbours of its points.
+/// The image (no frame) and Pink's neighbour order for a connectivity.
 struct Grid {
-    depth: usize,
-    rows: usize,
-    columns: usize,
-    neighbours: Vec<(i32, i32, i32)>,
+    neighbours: Neighbours,
 }
 
 impl Grid {
     fn new(shape: &[usize], connectivity: u32) -> Self {
-        let (depth, rows, columns) = match shape.len() {
-            2 => (1, shape[0], shape[1]),
-            3 => (shape[0], shape[1], shape[2]),
-            _ => panic!("the watershed is defined in 2D and 3D"),
-        };
+        assert!(
+            shape.len() == 2 || shape.len() == 3,
+            "the watershed is defined in 2D and 3D"
+        );
+        let grid = crate::grid::Grid::new(shape, 0);
         Grid {
-            depth,
-            rows,
-            columns,
-            neighbours: pink_neighbours(connectivity),
+            neighbours: Neighbours::new(&grid, order::pink(connectivity)),
         }
     }
 
     /// Calls `f(y)` for every neighbour y of x inside the image, in Pink's order.
     #[inline]
-    fn for_each_neighbour(&self, x: usize, mut f: impl FnMut(usize)) {
-        let plane = self.rows * self.columns;
-        let (z, y, c) = (
-            (x / plane) as i32,
-            ((x % plane) / self.columns) as i32,
-            (x % self.columns) as i32,
-        );
-        for &(dz, dy, dx) in &self.neighbours {
-            let (nz, ny, nc) = (z + dz, y + dy, c + dx);
-            if nz >= 0
-                && ny >= 0
-                && nc >= 0
-                && (nz as usize) < self.depth
-                && (ny as usize) < self.rows
-                && (nc as usize) < self.columns
-            {
-                f((nz as usize * self.rows + ny as usize) * self.columns + nc as usize);
-            }
-        }
+    fn for_each_neighbour(&self, x: usize, f: impl FnMut(usize)) {
+        self.neighbours.for_each(x, f);
     }
 }
 
@@ -343,51 +274,14 @@ impl Tree {
     }
 }
 
-/// Pink's hierarchical queue (mcfahsalembier.c): FIFO within a level, lowest level first.
-struct Fahs {
-    queues: Vec<VecDeque<usize>>,
-    level: usize,
-    used: usize,
-}
-
-impl Fahs {
-    fn new() -> Self {
-        Fahs {
-            queues: (0..256).map(|_| VecDeque::new()).collect(),
-            level: 0,
-            used: 0,
-        }
-    }
-    fn push(&mut self, x: usize, level: usize) {
-        if self.used == 0 || level < self.level {
-            self.level = level;
-        }
-        self.used += 1;
-        self.queues[level].push_back(x);
-    }
-    fn pop(&mut self) -> Option<usize> {
-        if self.used == 0 {
-            return None;
-        }
-        let x = self.queues[self.level].pop_front().unwrap();
-        self.used -= 1;
-        if self.queues[self.level].is_empty() {
-            while self.level < 255 && self.queues[self.level].is_empty() {
-                self.level += 1;
-            }
-        }
-        Some(x)
-    }
-}
-
 /// Pink's Watershed(), with pink26's second pass. `f` is the inverted image.
 fn watershed(f: &mut [u8], grid: &Grid, tree: &Tree, map: &mut [usize]) {
     let n = f.len();
     let depth = tree.depths();
     let mut massif: Vec<bool> = map.iter().map(|&c| tree.is_leaf(c)).collect();
     let mut queued = vec![false; n];
-    let mut fahs = Fahs::new();
-    let key = |v: u8| (NDG_MAX - v) as usize;
+    let mut fahs = BucketQueue::new(false); // Pink's mcfahsalembier.c: Fahp discipline
+    let key = |v: u8| NDG_MAX - v;
     for i in 0..n {
         let mut flag = false;
         grid.for_each_neighbour(i, |y| flag |= massif[y]);

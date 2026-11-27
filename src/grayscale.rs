@@ -36,7 +36,7 @@
 //! * `Relief`: the image being transformed and **one byte of flags per
 //!   point** (off the border; in a queue; regional minimum), instead of
 //!   Pink's global `Indics` bit table and separate masks.
-//! * `HierarchicalQueue`: a bucket queue for the 256 grey levels, FIFO
+//! * `BucketQueue`: a bucket queue for the 256 grey levels, FIFO
 //!   within a level, with Pink's two disciplines for a point pushed below
 //!   the level being served (`Fah` and `Fahp`); buckets are `VecDeque`s
 //!   that keep their capacity, instead of Pink's linked cells.
@@ -50,15 +50,14 @@
 //! reserved once for the number of points.
 //! The operators are sequential, as in Pink: the order is the algorithm.
 
+use crate::queue::BucketQueue;
 use std::borrow::Cow;
-use std::collections::VecDeque;
 
 use crate::Adjacency;
-use crate::cube::neighbour_bit;
-use crate::numbers::Neighbourhood;
+use crate::grid::{cube_bit, order};
+use crate::numbers::{Neighbourhood, pink_masks};
 
 const MAX_NEIGHBOURS: usize = 26;
-const LEVELS: usize = 256;
 
 /// Flag: the point is off the border of the image (it may be modified).
 const INTERIOR: u8 = 1;
@@ -67,21 +66,6 @@ const INTERIOR: u8 = 1;
 const QUEUED: u8 = 2;
 /// Flag: the point belongs to a 4-connected regional minimum (lambda-kernel).
 const MINIMUM: u8 = 4;
-
-/// The 8 neighbours of a pixel as (drow, dcolumn), in the order of Pink's
-/// `voisin()` and of its 8-bit masks: E, NE, N, NW, W, SW, S, SE. In 3D,
-/// Pink's `voisin26()` takes them plane by plane (+1, 0, -1), each time in
-/// this order, followed by the point straight across in planes +1 and -1.
-const PINK_DIRECTIONS: [(isize, isize); 8] = [
-    (0, 1),
-    (-1, 1),
-    (-1, 0),
-    (-1, -1),
-    (0, -1),
-    (1, -1),
-    (1, 0),
-    (1, 1),
-];
 
 /// Adjacency of the sections for a connectivity of the minima: the
 /// complementary one (minima 4 or 6: sections 8 or 26).
@@ -120,10 +104,10 @@ struct Grid {
     neighbourhood: Neighbourhood,
     /// Adjacency of the sections.
     adjacency: Adjacency,
-    /// In 2D, the simplicity of the 256 masks; empty in 3D.
-    simple: Vec<bool>,
-    /// In 2D, (T8, T4 bar) of the 256 masks, Pink's TopoTab (lambda-kernel).
-    numbers: Vec<(u8, u8)>,
+    /// In 2D, the simplicity of the 256 masks (shared table); `None` in 3D.
+    simple: Option<&'static [bool; 256]>,
+    /// (T8, T4 bar) of the 256 masks, Pink's TopoTab (lambda-kernel, 2D).
+    numbers: &'static [(u8, u8); 256],
 }
 
 impl Grid {
@@ -134,57 +118,22 @@ impl Grid {
             [planes, rows, columns] => (planes, rows, columns),
             _ => panic!("grayscale operators are 2D or 3D"),
         };
-        // Pink's order of the neighbours, as (dplane, drow, dcolumn).
-        let directions: Vec<(isize, isize, isize)> = if dim == 2 {
-            PINK_DIRECTIONS.iter().map(|&(r, c)| (0, r, c)).collect()
-        } else {
-            [1, 0, -1]
-                .iter()
-                .flat_map(|&z| {
-                    let across = (z != 0).then_some((z, 0, 0));
-                    PINK_DIRECTIONS
-                        .iter()
-                        .map(move |&(r, c)| (z, r, c))
-                        .chain(across)
-                })
-                .collect()
-        };
-        let (_, rows, columns) = extent;
-        let (row_size, plane_size) = (columns as isize, (rows * columns) as isize);
-        let offsets = directions
-            .iter()
-            .map(|&(z, r, c)| z * plane_size + r * row_size + c)
-            .collect();
-        // Cube code of an offset: one base-3 digit per array axis.
-        let centre = if dim == 2 { 4 } else { 13 };
-        let cube_bits: Vec<u32> = directions
-            .iter()
-            .map(|&(z, r, c)| {
-                let code = if dim == 2 {
-                    (r + 1) + 3 * (c + 1)
-                } else {
-                    (z + 1) + 3 * (r + 1) + 9 * (c + 1)
-                };
-                neighbour_bit(code as usize, centre) as u32
-            })
-            .collect();
+        // Pink's order of the neighbours (voisin, voisin26): the order in
+        // which the neighbours are pushed decides the results.
+        let geometry = crate::grid::Grid::new(shape, 0);
+        let directions = order::pink(if dim == 2 { 8 } else { 26 });
+        let offsets = geometry.offsets(&directions);
         let neighbourhood = Neighbourhood::new(dim);
-        let (bits, simple, numbers) = if dim == 2 {
-            let cube = |mask: u32| {
-                (0..8)
-                    .filter(|&k| mask >> k & 1 != 0)
-                    .fold(0, |c, k| c | 1 << cube_bits[k])
-            };
-            let simple = (0..256)
-                .map(|m| neighbourhood.is_simple(cube(m), adjacency))
-                .collect();
-            let numbers = (0..256)
-                .map(|m| neighbourhood.numbers32(cube(m), Adjacency::Large))
-                .collect();
-            ((0..8).collect(), simple, numbers)
+        let masks = pink_masks();
+        // In 2D the bits of a configuration are Pink's 8-bit mask, so the
+        // shared tables apply; in 3D they are the bits of `numbers`.
+        let bits: Vec<u32> = if dim == 2 {
+            (0..8).collect()
         } else {
-            (cube_bits, Vec::new(), Vec::new())
+            directions.iter().map(|&d| cube_bit(3, d)).collect()
         };
+        let simple = (dim == 2).then(|| &masks.simple[adjacency as usize]);
+        let numbers = &masks.numbers;
         Grid {
             extent,
             dim,
@@ -230,10 +179,9 @@ impl Grid {
 
     #[inline]
     fn is_simple(&self, configuration: u32) -> bool {
-        if self.simple.is_empty() {
-            self.neighbourhood.is_simple(configuration, self.adjacency)
-        } else {
-            self.simple[configuration as usize]
+        match self.simple {
+            Some(table) => table[configuration as usize],
+            None => self.neighbourhood.is_simple(configuration, self.adjacency),
         }
     }
 
@@ -347,68 +295,6 @@ impl<'g> Relief<'g> {
     #[inline]
     fn destructible(&self, p: usize) -> bool {
         self.has(p, INTERIOR) && self.grid.destructible_at(&self.values(p), self.value[p])
-    }
-}
-
-/// Pink's hierarchical FIFO queue: the point of lowest level first, first in
-/// first out within a level. Two variants differ when a point is pushed
-/// below the level being served:
-/// * `Fah` (mcfah.c, F. Meyer's variant): it goes to a separate FIFO of late
-///   points, served before every level;
-/// * `Fahp` (mcfahpure.c, "pure"): its level becomes the one served.
-///
-/// The served order decides the results, so both are kept as they are.
-struct HierarchicalQueue {
-    levels: Vec<VecDeque<u32>>,
-    /// Level being served (the lowest nonempty level of `levels`).
-    current: usize,
-    /// Number of points in `levels`.
-    count: usize,
-    /// Late points (`Fah`), or `None` (`Fahp`).
-    late: Option<VecDeque<u32>>,
-}
-
-impl HierarchicalQueue {
-    fn new(late_points: bool) -> Self {
-        HierarchicalQueue {
-            levels: vec![VecDeque::new(); LEVELS],
-            current: 0,
-            count: 0,
-            late: late_points.then(VecDeque::new),
-        }
-    }
-
-    fn push(&mut self, point: usize, level: u8) {
-        let level = level as usize;
-        if self.count == 0 {
-            // Pink: insertion in an empty queue (the late points aside).
-            self.current = level;
-        } else if level < self.current {
-            match &mut self.late {
-                Some(late) => {
-                    late.push_back(point as u32);
-                    return;
-                }
-                None => self.current = level,
-            }
-        }
-        self.levels[level].push_back(point as u32);
-        self.count += 1;
-    }
-
-    fn pop(&mut self) -> Option<usize> {
-        if let Some(point) = self.late.as_mut().and_then(VecDeque::pop_front) {
-            return Some(point as usize);
-        }
-        if self.count == 0 {
-            return None;
-        }
-        let point = self.levels[self.current].pop_front()?;
-        self.count -= 1;
-        while self.current < LEVELS && self.levels[self.current].is_empty() {
-            self.current += 1;
-        }
-        Some(point as usize)
     }
 }
 
@@ -595,7 +481,7 @@ pub fn homotopic_kernel(
     let mut relief = Relief::new(&grid, image);
     let free = |relief: &Relief, p: usize| g[p] < relief.value[p] && relief.destructible(p);
 
-    let mut queue = HierarchicalQueue::new(true);
+    let mut queue = BucketQueue::new(true);
     for p in 0..grid.len() {
         if free(&relief, p) {
             queue.push(p, relief.value[p]);
@@ -744,7 +630,7 @@ pub fn lambda_kernel(
     let n = grid.len();
     flag_regional_minima(&mut relief);
 
-    let mut queue = HierarchicalQueue::new(false);
+    let mut queue = BucketQueue::new(false);
     let mut seeds = Vec::with_capacity(MAX_NEIGHBOURS);
     for p in 0..n {
         if relief.value[p] > g[p] && relief.has(p, MINIMUM) {
@@ -971,7 +857,7 @@ mod tests {
     #[test]
     fn queues_follow_pink() {
         // Fah: a point pushed below the served level is late, served first.
-        let mut fah = HierarchicalQueue::new(true);
+        let mut fah = BucketQueue::new(true);
         fah.push(1, 5);
         fah.push(2, 7);
         fah.push(3, 5);
@@ -981,7 +867,7 @@ mod tests {
         let order: Vec<_> = std::iter::from_fn(|| fah.pop()).collect();
         assert_eq!(order, [4, 3, 5, 2]);
         // Fahp: the lower level becomes the served one.
-        let mut fahp = HierarchicalQueue::new(false);
+        let mut fahp = BucketQueue::new(false);
         fahp.push(1, 5);
         fahp.push(3, 5);
         assert_eq!(fahp.pop(), Some(1));

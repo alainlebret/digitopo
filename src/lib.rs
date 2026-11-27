@@ -26,6 +26,7 @@ pub mod numbers;
 pub mod parallel2d;
 pub mod parallel3d;
 pub(crate) mod pink_rbt;
+pub(crate) mod queue;
 pub mod skeleton;
 pub mod watershed;
 

@@ -15,9 +15,8 @@
 //! (CeCILL v2.0).
 
 use crate::Adjacency;
-use crate::cube::Cube;
-use crate::cube::neighbour_bit;
-use crate::numbers::Neighbourhood;
+use crate::grid::{Grid, order};
+use crate::numbers::pink_masks;
 
 const S_OBJECT: u8 = 1;
 const S_SIMPLE: u8 = 2;
@@ -31,85 +30,64 @@ fn is_simple_flag(v: u8) -> bool {
 
 /// Framed image and the tools shared by the three thinnings.
 struct Framed {
+    grid: Grid,
     f: Vec<u8>,
     rs: usize,
     cs: usize,
-    cube: Cube,
-    neighbourhood: Neighbourhood,
-    /// Bit of the cube configuration for each neighbour of `extract_vois`.
-    bits: [u32; 8],
+    /// Offsets of the 8 neighbours in `extract_vois` order (Pink's `voisin`).
+    around: [isize; 8],
+    /// Pink's mask tables: simplicity of the 8-connected object, (T8, T4 bar).
+    simple: &'static [bool; 256],
+    numbers: &'static [(u8, u8); 256],
 }
 
 impl Framed {
     fn new(image: &[bool], shape: &[usize]) -> Self {
-        let (rows, columns) = (shape[0], shape[1]);
-        let (rs, cs) = (columns + 2 * FRAME, rows + 2 * FRAME);
-        let mut f = vec![0u8; rs * cs];
-        for r in 0..rows {
-            for c in 0..columns {
-                if image[r * columns + c] {
-                    f[(r + FRAME) * rs + c + FRAME] = S_OBJECT;
-                }
-            }
+        let grid = Grid::new(shape, FRAME);
+        let object: Vec<u8> = image.iter().map(|&p| p as u8 * S_OBJECT).collect();
+        let f = grid.frame_copy(&object, 0);
+        let (rs, cs) = (grid.shape[1], grid.shape[0]);
+        let mut around = [0isize; 8];
+        for (j, &d) in order::PLANE.iter().enumerate() {
+            around[j] = grid.offset(d);
         }
-        // extract_vois order: E, NE, N, NW, W, SW, S, SE as (drow, dcolumn).
-        let offsets: [(i32, i32); 8] = [
-            (0, 1),
-            (-1, 1),
-            (-1, 0),
-            (-1, -1),
-            (0, -1),
-            (1, -1),
-            (1, 0),
-            (1, 1),
-        ];
-        let mut bits = [0u32; 8];
-        for (j, &(dr, dc)) in offsets.iter().enumerate() {
-            // Cube code: digit of axis 0 (rows) + 3 * digit of axis 1 (columns).
-            let k = (dr + 1) as usize + 3 * (dc + 1) as usize;
-            bits[j] = neighbour_bit(k, 4) as u32;
-        }
+        let masks = pink_masks();
         Framed {
+            grid,
             f,
             rs,
             cs,
-            cube: Cube::new(2),
-            neighbourhood: Neighbourhood::new(2),
-            bits,
+            around,
+            simple: &masks.simple[Adjacency::Large as usize],
+            numbers: &masks.numbers,
         }
     }
 
-    fn framed_mask(&self, mask: Option<&[bool]>, shape: &[usize]) -> Vec<u8> {
-        let mut out = vec![0u8; self.f.len()];
-        if let Some(mask) = mask {
-            for r in 0..shape[0] {
-                for c in 0..shape[1] {
-                    let x = (r + FRAME) * self.rs + c + FRAME;
-                    // pink26: the inhibit image is restricted to the object.
-                    if mask[r * shape[1] + c] && self.f[x] != 0 {
-                        out[x] = 1;
-                    }
+    /// The caller's inhibit image, restricted to the object (as pink26 does).
+    fn framed_mask(&self, mask: Option<&[bool]>) -> Vec<u8> {
+        match mask {
+            Some(mask) => {
+                let mask: Vec<u8> = mask.iter().map(|&m| m as u8).collect();
+                let mut out = self.grid.frame_copy(&mask, 0);
+                for (o, &v) in out.iter_mut().zip(&self.f) {
+                    *o &= (v != 0) as u8;
                 }
+                out
             }
+            None => vec![0u8; self.f.len()],
         }
-        out
     }
 
-    fn result(&self, shape: &[usize]) -> Vec<bool> {
-        let mut out = vec![false; shape[0] * shape[1]];
-        for r in 0..shape[0] {
-            for c in 0..shape[1] {
-                out[r * shape[1] + c] = self.f[(r + FRAME) * self.rs + c + FRAME] != 0;
-            }
-        }
-        out
+    fn result(&self) -> Vec<bool> {
+        self.grid.gather(|x| self.f[x] != 0)
     }
 
     /// extract_vois: E, NE, N, NW, W, SW, S, SE.
     #[inline]
     fn vois(&self, x: usize) -> [u8; 8] {
-        let f = &self.f;
-        let rs = self.rs;
+        // Explicit indices: this is the hot path of every scan (the offsets
+        // are those of `around`, Pink's `voisin` order).
+        let (f, rs) = (&self.f, self.rs);
         [
             f[x + 1],
             f[x + 1 - rs],
@@ -147,32 +125,30 @@ impl Framed {
         ]
     }
 
+    /// Pink's 8-bit mask of the object around x (bit j: neighbour j of `vois`).
     #[inline]
-    fn config(&self, v: &[u8; 8]) -> u32 {
-        let mut c = 0u32;
-        for j in 0..8 {
-            c |= ((v[j] != 0) as u32) << self.bits[j];
-        }
-        c
+    fn mask(&self, x: usize) -> usize {
+        self.vois(x)
+            .iter()
+            .enumerate()
+            .fold(0, |m, (j, &v)| m | ((v != 0) as usize) << j)
     }
 
-    /// simple8 (border points of the framed image are never simple).
+    /// simple8 (points of the outer row or column of the framed image are
+    /// never simple; the object never reaches them).
     #[inline]
     fn simple8(&self, x: usize) -> bool {
         let (column, row) = (x % self.rs, x / self.rs);
         if column == 0 || column == self.rs - 1 || row == 0 || row == self.cs - 1 {
             return false;
         }
-        self.cube
-            .is_simple_for(self.config(&self.vois(x)) as u128, Adjacency::Large)
+        self.simple[self.mask(x)]
     }
 
     /// t8(mask(F, x)): number of 8-components of the object around x.
     #[inline]
     fn t8(&self, x: usize) -> u8 {
-        self.neighbourhood
-            .numbers32(self.config(&self.vois(x)), Adjacency::Large)
-            .0
+        self.numbers[self.mask(x)].0
     }
 }
 
@@ -346,12 +322,11 @@ pub fn mk2(
     inhibit: Option<&[bool]>,
 ) -> Vec<bool> {
     let mut fr = Framed::new(image, shape);
-    let inhibit = fr.framed_mask(inhibit, shape);
+    let inhibit = fr.framed_mask(inhibit);
     let n = fr.f.len();
-    let rs = fr.rs as isize;
     let mut r = vec![0u8; n];
     let mut t = vec![0u8; n];
-    let around: [isize; 8] = [1, 1 - rs, -rs, -rs - 1, -1, -1 + rs, rs, rs + 1];
+    let around = fr.around;
     let (mut step, mut nonstab) = (0, true);
     while nonstab && step < steps(max_steps) {
         nonstab = false;
@@ -396,7 +371,7 @@ pub fn mk2(
             }
         }
     }
-    fr.result(shape)
+    fr.result()
 }
 
 /// lskelNK2b: ultimate asymmetric thinning.
@@ -407,7 +382,7 @@ pub fn nk2b(
     inhibit: Option<&[bool]>,
 ) -> Vec<bool> {
     let mut fr = Framed::new(image, shape);
-    let inhibit = fr.framed_mask(inhibit, shape);
+    let inhibit = fr.framed_mask(inhibit);
     let n = fr.f.len();
     let mut t = vec![0u8; n];
     let (mut step, mut nonstab) = (0, true);
@@ -454,7 +429,7 @@ pub fn nk2b(
             }
         }
     }
-    fr.result(shape)
+    fr.result()
 }
 
 /// lskelCK2: curvilinear symmetric thinning based on 1D isthmuses.
@@ -465,7 +440,7 @@ pub fn ck2(
     inhibit: Option<&[bool]>,
 ) -> Vec<bool> {
     let mut fr = Framed::new(image, shape);
-    let mut inhibit = fr.framed_mask(inhibit, shape);
+    let mut inhibit = fr.framed_mask(inhibit);
     let n = fr.f.len();
     let mut t = vec![0u8; n];
     let (mut step, mut nonstab) = (0, true);
@@ -521,5 +496,5 @@ pub fn ck2(
             }
         }
     }
-    fr.result(shape)
+    fr.result()
 }

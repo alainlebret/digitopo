@@ -463,3 +463,62 @@ mod timing {
         );
     }
 }
+
+/// Tables of Pink's 8-bit masks of a 2D neighbourhood (bit j: neighbour j
+/// of Pink's `voisin` order, E, NE, N, NW, W, SW, S, SE): simplicity for
+/// each adjacency of the object, and (T8, T4 bar) as in Pink's TopoTab.
+/// Built once from [`Neighbourhood`], shared by the operators ported from
+/// Pink (grey-level operators, parallel 2D thinnings, masks of the 3D ones).
+pub(crate) struct PinkMasks {
+    /// `simple[adjacency as usize][mask]`.
+    pub simple: [[bool; 256]; 2],
+    /// (T8, T4 bar) of the 8-connected object of each mask.
+    pub numbers: [(u8, u8); 256],
+}
+
+/// The tables of [`PinkMasks`], built on first use.
+pub(crate) fn pink_masks() -> &'static PinkMasks {
+    static TABLES: std::sync::OnceLock<PinkMasks> = std::sync::OnceLock::new();
+    TABLES.get_or_init(|| {
+        let neighbourhood = Neighbourhood::new(2);
+        let bits: Vec<u32> = crate::grid::order::PLANE
+            .iter()
+            .map(|&d| crate::grid::cube_bit(2, d))
+            .collect();
+        let config = |mask: usize| {
+            (0..8)
+                .filter(|&j| mask >> j & 1 == 1)
+                .fold(0u32, |c, j| c | 1 << bits[j])
+        };
+        let mut tables = PinkMasks {
+            simple: [[false; 256]; 2],
+            numbers: [(0, 0); 256],
+        };
+        for mask in 0..256 {
+            let c = config(mask);
+            tables.simple[Adjacency::Large as usize][mask] =
+                neighbourhood.is_simple(c, Adjacency::Large);
+            tables.simple[Adjacency::Small as usize][mask] =
+                neighbourhood.is_simple(c, Adjacency::Small);
+            tables.numbers[mask] = neighbourhood.numbers32(c, Adjacency::Large);
+        }
+        tables
+    })
+}
+
+#[cfg(test)]
+mod pink_mask_tests {
+    use super::*;
+
+    #[test]
+    fn mask_numbers_give_the_simplicity_of_the_8_connected_object() {
+        let tables = pink_masks();
+        for mask in 0..256 {
+            let (t8, t4b) = tables.numbers[mask];
+            assert_eq!(
+                tables.simple[Adjacency::Large as usize][mask],
+                t8 == 1 && t4b == 1
+            );
+        }
+    }
+}

@@ -18,3 +18,9 @@ rayon = "1"
 
 [features]
 python = ["dep:pyo3", "dep:numpy"]
+
+[profile.release]
+# One codegen unit and full link-time optimisation: the hot loops get the
+# same inlining whatever module the shared grid code is instantiated in.
+lto = "fat"
+codegen-units = 1

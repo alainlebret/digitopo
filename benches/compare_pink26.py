@@ -81,3 +81,25 @@ for label, image, connectivity in [
             print(f"{label:12s} {name:22s} {theirs_time:8.3f}s {ours_time:8.3f}s  {same(ours, theirs)}")
         else:
             print(f"{label:12s} {name:22s} {'-':>9s} {ours_time:8.3f}s")
+
+from digitopo import grayscale, measure  # noqa: E402
+
+for label, image, connectivity in [
+    ("2D 1024^2", relief((1024, 1024), 3), 8),
+    ("3D 64^3", relief((64, 64, 64), 3), 26),
+]:
+    for name in ("homotopic_kernel", "homotopic_thinning"):
+        ours_time, ours = best(lambda: getattr(grayscale, name)(image, connectivity), runs=3)
+        if pink26 is not None:
+            theirs_time, theirs = best(lambda: getattr(pink26.grayscale, name)(image, connectivity), runs=3)
+            print(f"{label:12s} {name:22s} {theirs_time:8.3f}s {ours_time:8.3f}s  {same(ours, theirs)}")
+        else:
+            print(f"{label:12s} {name:22s} {'-':>9s} {ours_time:8.3f}s")
+
+for label, mask, connectivity in [
+    ("2D 1024^2", blobs((1024, 1024), 4), 8),
+    ("3D 128^3", blobs((128, 128, 128), 3), 26),
+]:
+    skel = skeleton.parallel_skeleton(mask, connectivity, "curvilinear")
+    ours_time, result = best(lambda: measure.branches(skel, connectivity), runs=3)
+    print(f"{label:12s} {'measure.branches':22s} {'-':>9s} {ours_time:8.3f}s  ({len(result)} branches)")

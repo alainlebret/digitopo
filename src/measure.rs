@@ -32,7 +32,7 @@
 //!   branches one after the other, and the offset where each branch starts.
 
 use crate::Adjacency;
-use crate::grid::Padded;
+use crate::grid::{Padded, order};
 
 /// Kind of a branch (the codes of `digitopo.measure.BranchKind`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,37 +93,36 @@ struct Graph {
 impl Graph {
     fn new(skeleton: &[bool], shape: &[usize], adjacency: Adjacency, spacing: &[f64]) -> Self {
         let padded = Padded::new(skeleton, shape);
-        let dim = shape.len();
-        let count = 3usize.pow(dim as u32);
         let (mut offsets, mut lengths): (Vec<isize>, Vec<f64>) = (Vec::new(), Vec::new());
         let mut between: Vec<Vec<isize>> = Vec::new();
-        for k in (0..count).filter(|&k| k != (count - 1) / 2) {
-            let d: Vec<isize> = (0..dim)
-                .map(|a| (k / 3usize.pow(a as u32) % 3) as isize - 1)
-                .collect();
-            if adjacency == Adjacency::Small && d.iter().filter(|&&v| v != 0).count() != 1 {
+        for d in order::cube(shape.len()) {
+            let axes: Vec<usize> = (0..3).filter(|&a| d[a] != 0).collect();
+            if adjacency == Adjacency::Small && axes.len() != 1 {
                 continue;
             }
-            offsets.push(d.iter().zip(&padded.strides).map(|(v, s)| v * s).sum());
+            offsets.push(padded.offset(d));
+            // Physical length: the spacing of the array axes (the plane axis
+            // exists in 3D only).
+            let first = 3 - shape.len();
+            lengths.push(
+                axes.iter()
+                    .map(|&a| (d[a] as f64 * spacing[a - first]).powi(2))
+                    .sum::<f64>()
+                    .sqrt(),
+            );
             // Points p + e of the box, e taking d's value or 0 on each axis, e != 0, e != d.
-            let axes: Vec<usize> = (0..dim).filter(|&a| d[a] != 0).collect();
             between.push(
                 (1..(1usize << axes.len()) - 1)
                     .map(|mask| {
-                        axes.iter()
-                            .enumerate()
-                            .filter(|&(j, _)| mask >> j & 1 == 1)
-                            .map(|(_, &a)| d[a] * padded.strides[a])
-                            .sum::<isize>()
+                        let mut e = [0isize; 3];
+                        for (j, &a) in axes.iter().enumerate() {
+                            if mask >> j & 1 == 1 {
+                                e[a] = d[a];
+                            }
+                        }
+                        padded.offset(e)
                     })
-                    .collect::<Vec<isize>>(),
-            );
-            lengths.push(
-                d.iter()
-                    .zip(spacing)
-                    .map(|(&v, s)| (v as f64 * s).powi(2))
-                    .sum::<f64>()
-                    .sqrt(),
+                    .collect(),
             );
         }
         let mut state = vec![0u8; padded.data.len()];
@@ -310,18 +309,7 @@ pub fn branches(
     }
 
     // Original indices, labels, compressed rows.
-    let dim = shape.len();
-    let original = |x: usize| -> u32 {
-        let mut rest = x;
-        let mut coordinates = [0usize; 3];
-        for axis in (0..dim).rev() {
-            coordinates[axis] = rest % g.padded.shape[axis] - 1;
-            rest /= g.padded.shape[axis];
-        }
-        (0..dim).fold(0usize, |index, axis| {
-            index * shape[axis] + coordinates[axis]
-        }) as u32
-    };
+    let original = |x: usize| g.padded.original_index(x) as u32;
     let mut result = Branches {
         labels: vec![0; skeleton.len()],
         offsets: vec![0],
