@@ -1,17 +1,162 @@
 // SPDX-License-Identifier: CECILL-2.1
 // Copyright (c) 2026 Alain Lebret. Distributed under the CeCILL v2.1 licence (see LICENSE).
 
-//! Exact squared Euclidean distance to the background.
+//! Distance maps: distance of every object point to the background.
 //!
-//! A. Meijster, J. B. T. M. Roerdink, W. H. Hesselink, "A general algorithm
-//! for computing distance transforms in linear time", Mathematical
-//! Morphology and its Applications to Image and Signal Processing, 2000
-//! (the algorithm used by pink26), in integers, one axis after the other.
-//! The lines of an axis are independent and run in parallel.
+//! * Exact squared Euclidean distance: A. Meijster, J. B. T. M. Roerdink,
+//!   W. H. Hesselink, "A general algorithm for computing distance transforms
+//!   in linear time", Mathematical Morphology and its Applications to Image
+//!   and Signal Processing, 2000 (the algorithm used by pink26), in
+//!   integers, one axis after the other. The lines of an axis are
+//!   independent and run in parallel.
+//! * [`distance_map`]: the seven distances of pink26's `distance_map`. The
+//!   path distances (5-7 chamfer, d4, d8, d6, d18, d26) are shortest paths
+//!   in the grid of the image framed by one point of background, with Pink's
+//!   neighbourhoods and weights (lchamfrein, ldist): two raster sweeps
+//!   relax every object point from its neighbours (Rosenfeld and Pfaltz),
+//!   repeated until nothing changes, as lchamfrein does. The fixed point of
+//!   the relaxation is the shortest-path distance, so the values are those of
+//!   Pink's breadth-first ldist as well.
 
 use rayon::prelude::*;
 
-use crate::grid::Padded;
+use crate::grid::{Direction, Padded, order};
+
+/// The distances of pink26's `distance_map`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DistanceKind {
+    /// Exact squared Euclidean distance (2D, 3D).
+    SquaredEuclidean,
+    /// 5-7 chamfer distance: 5 per face step, 7 per diagonal step (2D).
+    Chamfer,
+    /// Steps between face neighbours (2D).
+    D4,
+    /// Steps between the 8 neighbours (2D).
+    D8,
+    /// Steps between face neighbours (3D).
+    D6,
+    /// Steps between face and edge neighbours (3D).
+    D18,
+    /// Steps between the 26 neighbours (3D).
+    D26,
+}
+
+impl DistanceKind {
+    /// The kind of a pink26 code (`p26_distance_kind`: 0, 1, 4, 8, 6, 18, 26).
+    pub fn from_code(code: u32) -> Option<Self> {
+        Some(match code {
+            0 => DistanceKind::SquaredEuclidean,
+            1 => DistanceKind::Chamfer,
+            4 => DistanceKind::D4,
+            8 => DistanceKind::D8,
+            6 => DistanceKind::D6,
+            18 => DistanceKind::D18,
+            26 => DistanceKind::D26,
+            _ => return None,
+        })
+    }
+
+    /// Whether the kind is defined in dimension `dim` (pink26's rule).
+    pub fn accepts(self, dim: usize) -> bool {
+        match self {
+            DistanceKind::SquaredEuclidean => dim == 2 || dim == 3,
+            DistanceKind::Chamfer | DistanceKind::D4 | DistanceKind::D8 => dim == 2,
+            DistanceKind::D6 | DistanceKind::D18 | DistanceKind::D26 => dim == 3,
+        }
+    }
+
+    /// Neighbours and weights of a path distance (Pink's neighbourhoods).
+    fn steps(self) -> Vec<(Direction, u32)> {
+        let unit = |connectivity| {
+            order::pink(connectivity)
+                .into_iter()
+                .map(|d| (d, 1))
+                .collect()
+        };
+        match self {
+            DistanceKind::SquaredEuclidean => unreachable!("not a path distance"),
+            // CHAM_4 = 5 for a face step, CHAM_8 = 7 for a diagonal step.
+            DistanceKind::Chamfer => order::PLANE
+                .iter()
+                .map(|&d| (d, if d[1] == 0 || d[2] == 0 { 5 } else { 7 }))
+                .collect(),
+            DistanceKind::D4 => unit(4),
+            DistanceKind::D8 => unit(8),
+            DistanceKind::D6 => unit(6),
+            DistanceKind::D18 => unit(18),
+            DistanceKind::D26 => unit(26),
+        }
+    }
+}
+
+/// pink26's distance map of a 2D or 3D image (`kind` must accept its
+/// dimension): 0 on the background, the distance on the object; the outside
+/// of the image is background. `None` if a distance does not fit in `i32`
+/// (pink26 refuses it).
+pub fn distance_map(image: &[bool], shape: &[usize], kind: DistanceKind) -> Option<Vec<i32>> {
+    assert!(
+        kind.accepts(shape.len()),
+        "{kind:?} is not defined in {}D",
+        shape.len()
+    );
+    assert_eq!(image.len(), shape.iter().product::<usize>());
+    let padded = Padded::new(image, shape);
+    let fits = |v: &i64| *v <= i32::MAX as i64;
+    let values: Vec<i64> = match kind {
+        DistanceKind::SquaredEuclidean => padded.crop(&squared_distance_padded_i64(&padded)),
+        _ => padded
+            .crop(&path_distance_padded(&padded, &kind.steps()))
+            .into_iter()
+            .map(i64::from)
+            .collect(),
+    };
+    values
+        .iter()
+        .all(fits)
+        .then(|| values.into_iter().map(|v| v as i32).collect())
+}
+
+/// Shortest-path distance to the background on the padded grid, with the
+/// weighted neighbours `steps`: raster sweeps until stability (0 on the
+/// background and the padding).
+fn path_distance_padded(padded: &Padded, steps: &[(Direction, u32)]) -> Vec<u32> {
+    // The object never touches the padding, so the neighbours of an object
+    // point are always in the grid. A forward sweep reads the neighbours
+    // already visited (negative offsets), a backward sweep the others.
+    let weighted: Vec<(isize, u32)> = steps.iter().map(|&(d, w)| (padded.offset(d), w)).collect();
+    let forward: Vec<(isize, u32)> = weighted.iter().copied().filter(|&(o, _)| o < 0).collect();
+    let backward: Vec<(isize, u32)> = weighted.iter().copied().filter(|&(o, _)| o > 0).collect();
+    const INFINITE: u32 = u32::MAX / 2;
+    let object = &padded.data;
+    let mut d: Vec<u32> = object
+        .iter()
+        .map(|&o| if o { INFINITE } else { 0 })
+        .collect();
+    let relax = |d: &mut [u32], x: usize, around: &[(isize, u32)]| -> bool {
+        let mut best = d[x];
+        for &(o, w) in around {
+            best = best.min(d[(x as isize + o) as usize].saturating_add(w));
+        }
+        let changed = best < d[x];
+        d[x] = best;
+        changed
+    };
+    let mut unstable = true;
+    while unstable {
+        unstable = false;
+        for x in 0..d.len() {
+            if object[x] {
+                unstable |= relax(&mut d, x, &forward);
+            }
+        }
+        for x in (0..d.len()).rev() {
+            if object[x] {
+                unstable |= relax(&mut d, x, &backward);
+            }
+        }
+    }
+    d
+}
 
 /// Squared Euclidean distance of every point to the nearest background point.
 ///
@@ -19,12 +164,19 @@ use crate::grid::Padded;
 /// array is at distance 1. Background points get 0.
 pub fn squared_distance(image: &[bool], shape: &[usize]) -> Vec<i64> {
     let padded = Padded::new(image, shape);
-    let values = squared_distance_padded(&padded);
-    padded.crop(&values).into_iter().map(i64::from).collect()
+    padded.crop(&squared_distance_padded_i64(&padded))
+}
+
+/// Squared distance on the padded grid (0 on the padding), in `i32`.
+pub(crate) fn squared_distance_padded(padded: &Padded) -> Vec<i32> {
+    squared_distance_padded_i64(padded)
+        .into_iter()
+        .map(|v| v as i32)
+        .collect()
 }
 
 /// Squared distance on the padded grid (0 on the padding).
-pub(crate) fn squared_distance_padded(padded: &Padded) -> Vec<i32> {
+fn squared_distance_padded_i64(padded: &Padded) -> Vec<i64> {
     let dim = padded.shape.len();
     let last = padded.shape[dim - 1];
     // Last axis: two sweeps give the distance along the row. Every row of the
@@ -81,7 +233,7 @@ pub(crate) fn squared_distance_padded(padded: &Padded) -> Vec<i32> {
             },
         );
     }
-    values.into_iter().map(|v| v as i32).collect()
+    values
 }
 
 /// Raw pointer to the values, shared by the threads that write disjoint lines.
@@ -142,7 +294,12 @@ fn envelope(f: &[i64], out: &mut [i64], s: &mut [usize], t: &mut [usize]) {
 mod tests {
     use super::*;
 
-    fn brute_force(image: &[bool], shape: &[usize]) -> Vec<i64> {
+    /// Smallest `metric(point - background point)` over the padded background.
+    fn brute_force_metric(
+        image: &[bool],
+        shape: &[usize],
+        metric: impl Fn(&[i64]) -> i64,
+    ) -> Vec<i64> {
         let padded = Padded::new(image, shape);
         let coords = |mut i: usize| {
             let mut c = vec![0i64; padded.shape.len()];
@@ -162,16 +319,92 @@ mod tests {
                 background
                     .iter()
                     .map(|b| {
-                        b.iter()
-                            .zip(&p)
-                            .map(|(x, y)| (x - y) * (x - y))
-                            .sum::<i64>()
+                        let delta: Vec<i64> =
+                            b.iter().zip(&p).map(|(x, y)| (x - y).abs()).collect();
+                        metric(&delta)
                     })
                     .min()
                     .unwrap()
             })
             .collect();
         padded.crop(&values)
+    }
+
+    fn brute_force(image: &[bool], shape: &[usize]) -> Vec<i64> {
+        brute_force_metric(image, shape, |d| d.iter().map(|x| x * x).sum())
+    }
+
+    fn random_images() -> Vec<(Vec<bool>, Vec<usize>)> {
+        let mut state = 0x2545_F491u64;
+        let mut images = Vec::new();
+        for (trial, shape) in [vec![9, 13], vec![1, 7], vec![6, 5, 7], vec![1, 1, 4]]
+            .iter()
+            .cycle()
+            .take(24)
+            .enumerate()
+        {
+            let size: usize = shape.iter().product();
+            let image = (0..size)
+                .map(|_| {
+                    state ^= state << 13;
+                    state ^= state >> 7;
+                    state ^= state << 17;
+                    state % 10 < 6 + (trial % 4) as u64
+                })
+                .collect();
+            images.push((image, shape.clone()));
+        }
+        images
+    }
+
+    type Metric = Box<dyn Fn(&[i64]) -> i64>;
+
+    #[test]
+    fn path_distances_match_their_formulas() {
+        let max = |d: &[i64]| *d.iter().max().unwrap();
+        let min = |d: &[i64]| *d.iter().min().unwrap();
+        let sum = |d: &[i64]| d.iter().sum::<i64>();
+        for (image, shape) in random_images() {
+            let kinds: Vec<(DistanceKind, Metric)> = if shape.len() == 2 {
+                vec![
+                    (DistanceKind::D4, Box::new(sum)),
+                    (DistanceKind::D8, Box::new(max)),
+                    (
+                        DistanceKind::Chamfer,
+                        Box::new(move |d| 5 * max(d) + 2 * min(d)),
+                    ),
+                ]
+            } else {
+                vec![
+                    (DistanceKind::D6, Box::new(sum)),
+                    (DistanceKind::D26, Box::new(max)),
+                    (
+                        DistanceKind::D18,
+                        Box::new(move |d| max(d).max((sum(d) + 1) / 2)),
+                    ),
+                ]
+            };
+            for (kind, metric) in kinds {
+                let expected: Vec<i32> = brute_force_metric(&image, &shape, metric)
+                    .into_iter()
+                    .zip(&image)
+                    .map(|(v, &o)| if o { v as i32 } else { 0 })
+                    .collect();
+                assert_eq!(
+                    distance_map(&image, &shape, kind).unwrap(),
+                    expected,
+                    "{kind:?} {shape:?}"
+                );
+            }
+            let squared: Vec<i32> = brute_force(&image, &shape)
+                .into_iter()
+                .map(|v| v as i32)
+                .collect();
+            assert_eq!(
+                distance_map(&image, &shape, DistanceKind::SquaredEuclidean).unwrap(),
+                squared
+            );
+        }
     }
 
     #[test]

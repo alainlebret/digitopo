@@ -7,7 +7,9 @@ that code written for one runs with the other:
 
 * :mod:`digitopo.topology`: topological numbers, simple points, point
   classes, end, curve and junction points, Euler characteristic, topology;
-* :mod:`digitopo.skeleton`: ultimate and curvilinear homotopic skeletons;
+* :mod:`digitopo.distance`: distance maps of binary images;
+* :mod:`digitopo.io`: reading and writing images in the Pink PGM format;
+* :mod:`digitopo.skeleton`: homotopic skeletons and parallel thinnings;
 * :mod:`digitopo.watershed`: topological watershed and watershed lines;
 * :mod:`digitopo.grayscale`: homotopic thinning, thickening and kernels of
   grayscale images;
@@ -21,13 +23,24 @@ object is mandatory: 4 or 8 in 2D, 6 or 26 in 3D (8 or 80 in 4D); the
 background uses the complementary one.
 """
 
-from digitopo import evaluation, grayscale, measure, skeleton, topology, watershed
+from digitopo import (
+    distance,
+    evaluation,
+    grayscale,
+    io,
+    measure,
+    skeleton,
+    topology,
+    watershed,
+)
 from digitopo._checks import DigitopoError
 
 __all__ = [
     "DigitopoError",
+    "distance",
     "evaluation",
     "grayscale",
+    "io",
     "measure",
     "skeleton",
     "topology",

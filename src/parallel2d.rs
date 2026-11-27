@@ -13,6 +13,14 @@
 //! simple), the raster order of the scans and the masks are Pink's, so the
 //! results are the same point by point. Ported from pink26's copy of Pink
 //! (CeCILL v2.0).
+//!
+//! Also Pink's two classic parallel thinnings of lskelpar.c, `lskelzhangwang`
+//! and `lskelguohall` (no topology proof), on the same framed copy. Each
+//! step decides every point from the image of the previous step and removes
+//! the chosen points at once, so the order of the scan does not matter.
+//! Their tests read the 5 x 5 neighbourhood of a point: after the first step
+//! only the object points near a removed point are tested again (the others
+//! keep their answer, no), which gives Pink's result with less work.
 
 use crate::Adjacency;
 use crate::grid::{Grid, order};
@@ -143,6 +151,11 @@ impl Framed {
             return false;
         }
         self.simple[self.mask(x)]
+    }
+
+    /// The framed indices of the object points, in raster order.
+    fn object_points(&self) -> Vec<usize> {
+        (0..self.f.len()).filter(|&x| self.f[x] != 0).collect()
     }
 
     /// t8(mask(F, x)): number of 8-components of the object around x.
@@ -497,4 +510,140 @@ pub fn ck2(
         }
     }
     fr.result()
+}
+
+/// Pink's crossing_nb on an 8-bit mask: the transitions object -> background
+/// in the cyclic order E, NE, N, NW, W, SW, S, SE.
+#[inline]
+fn crossing_number(mask: usize) -> u32 {
+    let next = (mask >> 1) | ((mask & 1) << 7);
+    (mask & !next & 0xff).count_ones()
+}
+
+/// The parallel steps shared by the classic thinnings: `remove(fr, x)` says
+/// whether the object point x goes in this step (it reads the 5 x 5
+/// neighbourhood of x at most).
+fn classic_thinning(
+    image: &[bool],
+    shape: &[usize],
+    max_steps: Option<usize>,
+    remove: impl Fn(&Framed, usize) -> bool,
+) -> Vec<bool> {
+    let mut fr = Framed::new(image, shape);
+    let rs = fr.rs as isize;
+    let window: Vec<isize> = (-2..=2)
+        .flat_map(|r| (-2..=2).map(move |c| r * rs + c))
+        .collect();
+    let mut candidates = fr.object_points();
+    let mut queued = vec![false; fr.f.len()];
+    let mut removed = Vec::new();
+    let mut step = 0;
+    while step < steps(max_steps) {
+        step += 1;
+        removed.clear();
+        removed.extend(candidates.iter().copied().filter(|&x| remove(&fr, x)));
+        if removed.is_empty() {
+            break;
+        }
+        for &x in &removed {
+            fr.f[x] = 0;
+        }
+        // The next candidates: the object points whose window lost a point.
+        candidates.clear();
+        for &x in &removed {
+            for &o in &window {
+                let y = (x as isize + o) as usize;
+                if fr.f[y] != 0 && !queued[y] {
+                    queued[y] = true;
+                    candidates.push(y);
+                }
+            }
+        }
+        for &y in &candidates {
+            queued[y] = false;
+        }
+    }
+    fr.result()
+}
+
+/// lskelzhangwang: Zhang and Wang's parallel thinning (ICPR 1988).
+pub fn zhang_wang(image: &[bool], shape: &[usize], max_steps: Option<usize>) -> Vec<bool> {
+    classic_thinning(image, shape, max_steps, |fr, x| {
+        // zhangwang_match
+        let mask = fr.mask(x);
+        let n = mask.count_ones();
+        if !(2..=6).contains(&n) || crossing_number(mask) != 1 {
+            return false;
+        }
+        let v = fr.vois(x);
+        let keep_north = fr.f[x - 2 * fr.rs] == 0 && v[2] != 0 && v[0] != 0 && v[4] != 0;
+        let keep_east = fr.f[x + 2] == 0 && v[2] != 0 && v[0] != 0 && v[6] != 0;
+        !(keep_north || keep_east)
+    })
+}
+
+/// Guo and Hall's tests of lskelguohall on the neighbours `v` of x, with
+/// `q1` = F[x - 2] and `q2` = F[x + 2 rs].
+fn guo_hall_l(v: &[bool; 8], q1: bool, q2: bool) -> bool {
+    (!v[2] && v[6] && !q2 && (v[1] || v[0] || v[7]) && (v[3] || v[4] || v[5]))
+        || (!v[0] && v[4] && !q1)
+}
+
+fn guo_hall_d1(v: &[bool; 8], q2: bool) -> bool {
+    !v[2] && v[4] && v[5] && v[6] && v[7] && v[0] && !q2
+}
+
+fn guo_hall_d2(v: &[bool; 8], q1: bool) -> bool {
+    !v[0] && v[2] && v[3] && v[4] && v[5] && v[6] && !q1
+}
+
+fn guo_hall_d3(v: &[bool; 8], q1: bool, q2: bool) -> bool {
+    !v[0] && !v[1] && !v[2] && !v[3] && v[4] && v[5] && v[6] && !v[7] && !q1 && !q2
+}
+
+fn guo_hall_b1(v: &[bool; 8]) -> bool {
+    !v[0] && !v[1] && !v[2] && v[4] && !v[5] && v[6]
+}
+
+fn guo_hall_b2(v: &[bool; 8]) -> bool {
+    !v[2] && !v[3] && !v[4] && v[6] && !v[7] && v[0]
+}
+
+/// lskelguohall: Guo and Hall's parallel thinnings (CVGIP: IU 1992),
+/// variants 1, 2 and 3 of Pink.
+pub fn guo_hall(
+    image: &[bool],
+    shape: &[usize],
+    variant: u8,
+    max_steps: Option<usize>,
+) -> Vec<bool> {
+    assert!(
+        (1..=3).contains(&variant),
+        "Guo-Hall variant must be 1, 2 or 3"
+    );
+    classic_thinning(image, shape, max_steps, |fr, x| {
+        let mask = fr.mask(x);
+        let v: [bool; 8] = std::array::from_fn(|j| mask >> j & 1 != 0);
+        let (q1, q2) = (fr.f[x - 2] != 0, fr.f[x + 2 * fr.rs] != 0);
+        // bordext4: a face neighbour in the background.
+        let border = !(v[0] && v[2] && v[4] && v[6]);
+        let thinnable = border && mask.count_ones() > 2 && crossing_number(mask) == 1;
+        match variant {
+            1 => thinnable && !guo_hall_l(&v, q1, q2),
+            2 => {
+                thinnable
+                    && !guo_hall_d1(&v, q2)
+                    && !guo_hall_d2(&v, q1)
+                    && !guo_hall_d3(&v, q1, q2)
+            }
+            _ => {
+                (thinnable
+                    && !guo_hall_d1(&v, q2)
+                    && !guo_hall_d2(&v, q1)
+                    && !guo_hall_d3(&v, q1, q2))
+                    || guo_hall_b1(&v)
+                    || guo_hall_b2(&v)
+            }
+        }
+    })
 }

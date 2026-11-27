@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: CECILL-2.1
 # Copyright (c) 2026 Alain Lebret. Distributed under the CeCILL v2.1 licence (see LICENSE).
-"""Sequential homotopic skeletons of binary images (2D and 3D).
+"""Homotopic skeletons and parallel thinnings of binary images (2D and 3D).
 
 The functions and parameters are those of ``pink26.skeleton``, and the
 results are the same point by point: digitopo examines the points in the
-order of Pink's lskelubp2, lskelubp3d2, lskelcurv and lskelcurv3d.
+order of Pink's lskelubp2, lskelubp3d2, lskelcurv and lskelcurv3d, and
+ports Pink's parallel thinnings (lskelpar.c, lskelpar3d.c).
 
 A homotopic thinning removes simple points one at a time, so the result has
 the topology of the input. Among the simple points, the one with the lowest
@@ -13,11 +14,20 @@ distance to the background, so the object is peeled from its boundary
 inwards. Points of *inhibit* are never removed. The outside of the array is
 background.
 
+:func:`zhang_wang_thinning` and :func:`guo_hall_thinning` are two classic 2D
+parallel thinnings, given for comparison: they have no topology proof.
+
 References
 ----------
 G. Bertrand, M. Couprie, "Transformations topologiques discretes", in
 Geometrie discrete et images numeriques (D. Coeurjolly, A. Montanvert,
 J.-M. Chassery, eds), Hermes, 2007, pp. 187-209.
+
+Y. Y. Zhang, P. S. P. Wang, "A modified parallel thinning algorithm", Proc.
+9th ICPR, 1988, pp. 1023-1025.
+
+Z. Guo, R. W. Hall, "Fast fully parallel thinning algorithms", CVGIP: Image
+Understanding 55(3), 1992, pp. 317-328.
 """
 
 from __future__ import annotations
@@ -28,9 +38,21 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from digitopo import _core
-from digitopo._checks import DigitopoError, prepare_image, prepare_mask
+from digitopo._checks import (
+    DigitopoError,
+    check_extent,
+    prepare_image,
+    prepare_mask,
+    prepare_max_steps,
+)
 
-__all__ = ["ultimate_skeleton", "curvilinear_skeleton", "parallel_skeleton"]
+__all__ = [
+    "ultimate_skeleton",
+    "curvilinear_skeleton",
+    "parallel_skeleton",
+    "zhang_wang_thinning",
+    "guo_hall_thinning",
+]
 
 _INT32_MIN = int(np.iinfo(np.int32).min)
 _INT32_MAX = int(np.iinfo(np.int32).max)
@@ -262,3 +284,194 @@ def parallel_skeleton(
     binary = np.ascontiguousarray(array != 0)
     inhibit = prepare_mask("inhibit", inhibit, binary.shape)
     return _core._parallel_skeleton(binary, _SHAPES[shape], bool(symmetric), steps, inhibit)
+
+
+# Pink's lskelpar.c counts the pixels of the framed image (2 pixels on each
+# side) in int32.
+_FRAME = 2
+
+
+def _prepare_classic(image: ArrayLike) -> np.ndarray:
+    """The checks of pink26 for the classic thinnings; a C-contiguous bool array."""
+    array = np.asarray(image)
+    if array.dtype.kind not in "biu":
+        raise TypeError(
+            f"unsupported dtype {array.dtype}: expected bool or integer "
+            "(any nonzero value is an object point)"
+        )
+    if array.ndim not in (2, 3):
+        raise ValueError(f"expected a 2D or 3D array, got {array.ndim}D")
+    if array.ndim != 2:
+        raise ValueError(f"expected a 2D array, got {array.ndim}D")
+    return array
+
+
+def _check_classic_size(array: np.ndarray) -> None:
+    rows, columns = (n + 2 * _FRAME for n in array.shape)
+    if rows * columns > _INT32_MAX:
+        raise DigitopoError(
+            f"2D image too large for Pink's thinning: {columns} x {rows} pixels with the "
+            f"frame, at most {_INT32_MAX} pixels"
+        )
+
+
+def zhang_wang_thinning(image: ArrayLike, max_steps: int | None = None) -> np.ndarray:
+    """Thin a 2D binary image with the Zhang-Wang parallel algorithm.
+
+    In each step, every object pixel that has 2 to 6 object neighbours (among
+    its 8 neighbours) and whose neighbours, taken around it, form exactly one
+    group of object pixels is removed, all at once, except where the object is
+    two pixels thick (according to Pink's source comment, this is Zhang and
+    Wang's correction of the older Zhang-Suen algorithm). The steps
+    repeat until nothing changes. The object is 8-connected.
+
+    The result is pink26's (Pink's ``lskelzhangwang`` on a copy framed by 2
+    pixels of background).
+
+    .. warning::
+       This algorithm has no topology proof and Pink states that it may not
+       preserve the topology: it can disconnect an object or erase a small
+       part of it. It is given to compare with the critical-kernel
+       thinnings (:func:`parallel_skeleton`), which are proved.
+
+    Parameters
+    ----------
+    image : array_like
+        2D array of ``bool`` or integers. Any nonzero value is an object
+        point.
+    max_steps : int or None, default None
+        Maximal number of parallel steps; ``None`` (or any negative value)
+        runs until no point changes, ``0`` returns a copy of the image.
+
+    Returns
+    -------
+    numpy.ndarray
+        New ``bool`` array with the shape of ``image``.
+
+    Raises
+    ------
+    TypeError
+        If ``image`` has a floating-point dtype or ``max_steps`` is not an
+        integer.
+    ValueError
+        If ``image`` is not a 2D array, has an axis of length zero, or
+        ``max_steps`` does not fit in int32.
+    digitopo.DigitopoError
+        If the image is too large.
+
+    See Also
+    --------
+    guo_hall_thinning, parallel_skeleton
+
+    References
+    ----------
+    Y. Y. Zhang, P. S. P. Wang, "A modified parallel thinning algorithm",
+    Proc. 9th International Conference on Pattern Recognition, 1988,
+    pp. 1023-1025. Pink function: ``lskelzhangwang``.
+
+    Examples
+    --------
+    A bar 3 pixels thick becomes a thin line inside it:
+
+    >>> import numpy as np, digitopo
+    >>> bar = np.zeros((7, 14), dtype=bool)
+    >>> bar[2:5, 2:12] = True
+    >>> thin = digitopo.skeleton.zhang_wang_thinning(bar)
+    >>> bool((thin <= bar).all()) and 0 < int(thin.sum()) < int(bar.sum())
+    True
+    """
+    array = _prepare_classic(image)
+    steps = prepare_max_steps(max_steps)
+    check_extent(array)
+    _check_classic_size(array)
+    return _core._zhang_wang_thinning(np.ascontiguousarray(array != 0), steps)
+
+
+def guo_hall_thinning(
+    image: ArrayLike, variant: int = 1, max_steps: int | None = None
+) -> np.ndarray:
+    """Thin a 2D binary image with the Guo-Hall parallel algorithm.
+
+    In each step, every object pixel on the border of the object (it has a
+    background 4-neighbour) with more than 2 object neighbours, whose
+    neighbours, taken around it, form exactly one group of object pixels, is
+    removed, all at once, except some configurations that depend on the
+    variant. The steps repeat until nothing changes. The object is
+    8-connected.
+
+    The result is pink26's (Pink's ``lskelguohall`` on a copy framed by 2
+    pixels of background).
+
+    .. warning::
+       Like :func:`zhang_wang_thinning`, these algorithms are not proved to
+       preserve the topology: they may disconnect an object or remove a
+       component. They are given to compare with the critical-kernel
+       thinnings (:func:`parallel_skeleton`), which are proved.
+
+    Parameters
+    ----------
+    image : array_like
+        2D array of ``bool`` or integers. Any nonzero value is an object
+        point.
+    variant : {1, 2, 3}, default 1
+        1: the first algorithm of Guo and Hall (a test on an L-shaped
+        configuration two pixels away). 2: three tests on diagonal
+        configurations instead. 3: variant 2, and two kinds of end pixels
+        are removed too.
+    max_steps : int or None, default None
+        Maximal number of parallel steps; ``None`` (or any negative value)
+        runs until no point changes, ``0`` returns a copy of the image.
+
+    Returns
+    -------
+    numpy.ndarray
+        New ``bool`` array with the shape of ``image``.
+
+    Raises
+    ------
+    TypeError
+        If ``image`` has a floating-point dtype, or ``variant`` or
+        ``max_steps`` is not an integer (or ``variant`` does not fit in a C
+        int).
+    ValueError
+        If ``image`` is not a 2D array or has an axis of length zero,
+        ``variant`` is not 1, 2 or 3, or ``max_steps`` does not fit in int32.
+    digitopo.DigitopoError
+        If the image is too large.
+
+    See Also
+    --------
+    zhang_wang_thinning, parallel_skeleton
+
+    References
+    ----------
+    Z. Guo, R. W. Hall, "Fast fully parallel thinning algorithms", CVGIP:
+    Image Understanding 55(3), 1992, pp. 317-328. Pink function:
+    ``lskelguohall`` (variants 1, 2, 3 are the commands 8, 9, 10 of
+    ``skelpar``).
+
+    Examples
+    --------
+    A bar 3 pixels thick becomes a thin line inside it:
+
+    >>> import numpy as np, digitopo
+    >>> bar = np.zeros((7, 14), dtype=bool)
+    >>> bar[2:5, 2:12] = True
+    >>> thin = digitopo.skeleton.guo_hall_thinning(bar)
+    >>> bool((thin <= bar).all()) and 0 < int(thin.sum()) < int(bar.sum())
+    True
+    """
+    array = _prepare_classic(image)
+    try:
+        variant = operator.index(variant)
+    except TypeError:
+        raise TypeError(f"variant must be an integer, got {type(variant).__name__}") from None
+    steps = prepare_max_steps(max_steps)
+    if not _INT32_MIN <= variant <= _INT32_MAX:
+        # pink26's binding takes a C int: nanobind refuses the call.
+        raise TypeError(f"variant {variant} does not fit in a C int")
+    check_extent(array)
+    if variant not in (1, 2, 3):
+        raise ValueError(f"Guo-Hall variant must be 1, 2 or 3, got {variant}")
+    _check_classic_size(array)
+    return _core._guo_hall_thinning(np.ascontiguousarray(array != 0), variant, steps)

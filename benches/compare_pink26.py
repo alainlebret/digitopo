@@ -103,3 +103,29 @@ for label, mask, connectivity in [
     skel = skeleton.parallel_skeleton(mask, connectivity, "curvilinear")
     ours_time, result = best(lambda: measure.branches(skel, connectivity), runs=3)
     print(f"{label:12s} {'measure.branches':22s} {'-':>9s} {ours_time:8.3f}s  ({len(result)} branches)")
+
+from digitopo import distance  # noqa: E402
+
+for label, mask, kinds in [
+    ("2D 1024^2", blobs((1024, 1024), 4), ["squared_euclidean", "chamfer", "d4", "d8"]),
+    ("3D 128^3", blobs((128, 128, 128), 3), ["squared_euclidean", "d6", "d18", "d26"]),
+]:
+    for kind in kinds:
+        ours_time, ours = best(lambda: distance.distance_map(mask, kind))
+        name = f"distance_map {kind}"
+        if pink26 is not None:
+            theirs_time, theirs = best(lambda: pink26.distance.distance_map(mask, kind))
+            print(f"{label:12s} {name:22s} {theirs_time:8.3f}s {ours_time:8.3f}s  {same(ours, theirs)}")
+        else:
+            print(f"{label:12s} {name:22s} {'-':>9s} {ours_time:8.3f}s")
+
+mask = blobs((1024, 1024), 4)
+for name, args in [("zhang_wang_thinning", ()), ("guo_hall_thinning", (1,)),
+                   ("guo_hall_thinning", (2,)), ("guo_hall_thinning", (3,))]:
+    ours_time, ours = best(lambda: getattr(skeleton, name)(mask, *args))
+    label = name if not args else f"guo_hall_thinning {args[0]}"
+    if pink26 is not None:
+        theirs_time, theirs = best(lambda: getattr(pink26.skeleton, name)(mask, *args))
+        print(f"{'2D 1024^2':12s} {label:22s} {theirs_time:8.3f}s {ours_time:8.3f}s  {same(ours, theirs)}")
+    else:
+        print(f"{'2D 1024^2':12s} {label:22s} {'-':>9s} {ours_time:8.3f}s")

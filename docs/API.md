@@ -1,6 +1,6 @@
 # digitopo Python API
 
-Status: specification, agreed on 2026-11-26. Lot 1 is implemented in version 0.0.1 and gives the same results as pink26 point by point.
+Status: specification, agreed on 2026-11-26. Lots 1 to 3 are implemented in version 0.0.1 and give the same results as pink26 point by point; the API of pink26 is complete (see "API parity with pink26").
 
 ## Principles
 
@@ -73,6 +73,25 @@ Notes on lot 2:
 | `grayscale.homotopic_thickening(image, connectivity, condition=None, max_steps=None)` | `uint8` array | The dual: raising constructible points |
 | `grayscale.homotopic_kernel(image, connectivity, condition=None)` | `uint8` array | Thinning until stability |
 | `grayscale.lambda_kernel(image, connectivity, lambda_, condition=None)` | `uint8` array | Kernel that also lowers peaks and passes of contrast at most lambda |
+
+## API parity with pink26 (complete)
+
+Since 2026-11-27 digitopo provides every public function of pink26, with the same modules, names, parameters, defaults, dtypes, errors and messages (`DigitopoError` for `Pink26Error`), and the same results point by point (bytes for files). The last functions added:
+
+| Function | Returns | Notes |
+| :--- | :--- | :--- |
+| `distance.distance_map(image, kind="squared_euclidean")` | `int32` array | Kinds `squared_euclidean` (2D, 3D), `chamfer`, `d4`, `d8` (2D), `d6`, `d18`, `d26` (3D); the outside is background; `DigitopoError` if a value does not fit in 32 bits |
+| `io.read(path)` | `uint8`, `int32`, `float32` or `float64` array | Pink's PGM format (P2, P5, P7, P8, PB, P9, PA, PC, PD), 2D and 3D, parsed in Rust (`src/io.rs`) with pink26's rules |
+| `io.write(path, image)` | `None` | The bytes of pink26 (P5, P8, P9, PC); `bool` is written as 0/255 |
+| `skeleton.zhang_wang_thinning(image, max_steps=None)` | `bool` mask | Pink's lskelzhangwang (no topology proof) |
+| `skeleton.guo_hall_thinning(image, variant=1, max_steps=None)` | `bool` mask | Pink's lskelguohall, variants 1, 2, 3 (no topology proof) |
+
+Notes:
+
+- The path distances (chamfer, d4 to d26) are shortest paths with the neighbourhoods and weights of Pink's ldist and lchamfrein, computed by raster sweeps until stability; the squared Euclidean distance reuses the Meijster code of the skeletons.
+- `io.read` follows the C semantics of pink26's reader: a NUL byte ends a header line or an ASCII value, numbers are read like `strtoll` and `strtod` (hexadecimal floats, `inf`, `nan(...)`; the NaN payload rules are those of the host's libc: macOS, verified, or glibc). A message that holds bytes of the file which are not UTF-8 raises the `UnicodeDecodeError` that pink26 raises.
+- One difference in the messages: a Guo-Hall `variant` outside the C `int` is a `TypeError` in both libraries, but pink26's message is nanobind's.
+- The two classic thinnings are Pink's lskelpar.c on the 2-pixel frame of `parallel2d.rs`; after the first step, only the points near a removed point are tested again, which gives the same result.
 
 ## Provenance
 

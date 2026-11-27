@@ -85,7 +85,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from digitopo import _core
-from digitopo._checks import DigitopoError
+from digitopo._checks import DigitopoError, check_extent, prepare_max_steps
 
 __all__ = [
     "homotopic_thinning",
@@ -93,9 +93,6 @@ __all__ = [
     "homotopic_kernel",
     "lambda_kernel",
 ]
-
-_INT32_MIN = np.iinfo(np.int32).min
-_INT32_MAX = np.iinfo(np.int32).max
 
 
 def _prepare_uint8(name: str, value: ArrayLike) -> np.ndarray:
@@ -132,30 +129,8 @@ def _prepare_condition(condition: ArrayLike | None, shape: tuple[int, ...]) -> n
     return array
 
 
-def _prepare_max_steps(max_steps: int | None) -> int:
-    """Return the C value of max_steps: -1 (until stability) for None."""
-    if max_steps is None:
-        return -1
-    try:
-        value = operator.index(max_steps)
-    except TypeError:
-        raise TypeError(
-            f"max_steps must be an integer or None, got {type(max_steps).__name__}"
-        ) from None
-    if not _INT32_MIN <= value <= _INT32_MAX:
-        raise ValueError(f"max_steps {value} does not fit in int32")
-    return value
-
-
 # Pink stores a point index in 24 bits (ENCODE); pink26 refuses larger images.
 _MAX_POINTS = 1 << 24
-
-
-def _check_extent(array: np.ndarray) -> None:
-    """Refuse an empty axis, as pink26's binding does."""
-    for axis, size in enumerate(array.shape):
-        if size == 0:
-            raise ValueError(f"shape[{axis}] = {size} must be positive")
 
 
 def _check_size(array: np.ndarray) -> None:
@@ -168,7 +143,7 @@ def _check_size(array: np.ndarray) -> None:
 
 def _check_homotopic(array: np.ndarray, connectivity: int) -> None:
     """The checks of pink26's C layer for the thinning, thickening and kernel."""
-    _check_extent(array)
+    check_extent(array)
     ndim = array.ndim
     if (ndim, connectivity) not in ((2, 4), (2, 8), (3, 6), (3, 26)):
         if ndim == 3 and connectivity == 18:
@@ -185,7 +160,7 @@ def _check_homotopic(array: np.ndarray, connectivity: int) -> None:
 
 def _check_lambda(array: np.ndarray, connectivity: int) -> None:
     """The checks of pink26's C layer for the lambda-kernel."""
-    _check_extent(array)
+    check_extent(array)
     if array.ndim != 2:
         raise DigitopoError("Pink provides no 3D lambda-kernel")
     if connectivity == 8:
@@ -297,7 +272,7 @@ def homotopic_thinning(
     """
     array, connectivity = _prepare_image(image, connectivity)
     cond = _prepare_condition(condition, array.shape)
-    steps = _prepare_max_steps(max_steps)
+    steps = prepare_max_steps(max_steps)
     _check_homotopic(array, connectivity)
     return _core._homotopic_thinning(array, connectivity, cond, steps)
 
@@ -387,7 +362,7 @@ def homotopic_thickening(
     """
     array, connectivity = _prepare_image(image, connectivity)
     cond = _prepare_condition(condition, array.shape)
-    steps = _prepare_max_steps(max_steps)
+    steps = prepare_max_steps(max_steps)
     _check_homotopic(array, connectivity)
     return _core._homotopic_thickening(array, connectivity, cond, steps)
 

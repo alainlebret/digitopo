@@ -2,7 +2,7 @@
 
 Digital topology operators for binary images in 2D, 3D and 4D, written in Rust with a NumPy interface.
 
-Status: 0.0.1, lots 1 to 3 of `docs/API.md`.
+Status: 0.0.1, lots 1 to 3 of `docs/API.md`; every function of pink26 is provided.
 
 ## What it does
 
@@ -11,7 +11,9 @@ The public API is the one of pink26 (same modules, functions, parameters and cod
 | Module | Functions |
 | :--- | :--- |
 | `digitopo.topology` | `topological_numbers`, `simple_points` (2D to 4D), `point_types`, `point_classes_3d`, `end_points`, `curve_points`, `junction_points`, `euler_characteristic`, `topology` |
-| `digitopo.skeleton` | `ultimate_skeleton`, `curvilinear_skeleton` (with `priority` and `inhibit`), `parallel_skeleton` (critical kernels: ultimate, curvilinear, surface; symmetric or not) |
+| `digitopo.distance` | `distance_map`: squared Euclidean, 5-7 chamfer, d4, d8, d6, d18, d26 |
+| `digitopo.io` | `read`, `write`: Pink's PGM format (2D and 3D; `uint8`, `int32`, `float32`, `float64`), the bytes of pink26 |
+| `digitopo.skeleton` | `ultimate_skeleton`, `curvilinear_skeleton` (with `priority` and `inhibit`), `parallel_skeleton` (critical kernels: ultimate, curvilinear, surface; symmetric or not), `zhang_wang_thinning`, `guo_hall_thinning` (classic 2D parallel thinnings, for comparison) |
 | `digitopo.watershed` | `topological_watershed`, `watershed_lines` |
 | `digitopo.grayscale` | `homotopic_thinning`, `homotopic_thickening`, `homotopic_kernel`, `lambda_kernel` |
 | `digitopo.evaluation` | `topology_errors`, `cl_dice` (no equivalent in pink26) |

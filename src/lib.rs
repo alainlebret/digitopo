@@ -11,16 +11,18 @@
 //! * [`cube`]: simplicity test of Couprie and Bertrand (2009), 2D to 4D.
 //! * [`numbers`]: topological numbers and point classes (2D, 3D).
 //! * [`euler`]: Euler characteristic and Betti numbers.
-//! * [`distance`]: exact squared Euclidean distance.
+//! * [`distance`]: exact squared Euclidean distance, and pink26's distance maps.
 //! * [`skeleton`]: ultimate and curvilinear homotopic skeletons (2D, 3D).
 //! * [`watershed`]: topological watershed and watershed lines (2D, 3D).
 //! * [`grayscale`]: homotopic thinning, thickening and kernels of grayscale images (2D, 3D).
+//! * [`io`]: Pink's PGM format, read and written as pink26 does.
 
 pub mod cube;
 pub mod distance;
 pub mod euler;
 pub mod grayscale;
 pub(crate) mod grid;
+pub mod io;
 pub mod measure;
 pub mod numbers;
 pub mod parallel2d;

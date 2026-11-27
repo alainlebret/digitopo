@@ -8,8 +8,9 @@
 //! priority before calling them.
 
 use numpy::{PyArray1, PyArrayDyn, PyArrayMethods, PyReadonlyArrayDyn, PyUntypedArrayMethods};
-use pyo3::exceptions::PyValueError;
+use pyo3::exceptions::{PyMemoryError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
+use pyo3::types::PyBytes;
 
 use crate::Adjacency;
 
@@ -115,6 +116,111 @@ fn _squared_distance<'py>(py: Python<'py>, mask: Mask<'py>) -> Output<'py, i64> 
     let (image, shape) = read(&mask);
     let result = py.detach(|| crate::distance::squared_distance(&image, &shape));
     write(py, result, &shape)
+}
+
+/// A `digitopo.DigitopoError` (pink26 raises `Pink26Error` in the same cases).
+fn digitopo_error(py: Python<'_>, message: &str) -> PyErr {
+    let error = py
+        .import("digitopo._checks")
+        .and_then(|module| module.getattr("DigitopoError"))
+        .and_then(|class| class.call1((message,)));
+    match error {
+        Ok(error) => PyErr::from_value(error),
+        Err(error) => error,
+    }
+}
+
+#[pyfunction]
+fn _distance_map<'py>(py: Python<'py>, mask: Mask<'py>, kind: u32) -> Output<'py, i32> {
+    use crate::distance::DistanceKind;
+    let (image, shape) = read(&mask);
+    let kind = DistanceKind::from_code(kind)
+        .filter(|k| k.accepts(shape.len()))
+        .ok_or_else(|| PyValueError::new_err(format!("distance kind {kind} does not apply")))?;
+    match py.detach(|| crate::distance::distance_map(&image, &shape, kind)) {
+        Some(result) => write(py, result, &shape),
+        None => Err(digitopo_error(py, "a distance does not fit in int32")),
+    }
+}
+
+/// The Python exception of a Pink file error, as pink26's binding raises it:
+/// a message that is not UTF-8 gives the UnicodeDecodeError of its decoding.
+fn pink_error(py: Python<'_>, error: crate::io::PinkError) -> PyErr {
+    use crate::io::ErrorKind;
+    let message = match String::from_utf8(error.message) {
+        Ok(message) => message,
+        Err(bytes) => {
+            let decoded = PyBytes::new(py, bytes.as_bytes()).call_method1("decode", ("utf-8",));
+            return match decoded {
+                Err(error) => error,
+                Ok(text) => PyValueError::new_err(text.to_string()),
+            };
+        }
+    };
+    match error.kind {
+        ErrorKind::InvalidArgument => PyValueError::new_err(message),
+        ErrorKind::NoMemory => PyMemoryError::new_err(message),
+        ErrorKind::Format | ErrorKind::Unsupported | ErrorKind::Overflow => {
+            digitopo_error(py, &message)
+        }
+    }
+}
+
+/// Parses the bytes of a Pink PGM file into a new array.
+#[pyfunction]
+fn _read_pink_bytes<'py>(
+    py: Python<'py>,
+    data: &Bound<'py, PyBytes>,
+) -> PyResult<Bound<'py, PyAny>> {
+    use crate::io::Pixels;
+    let bytes = data.as_bytes();
+    let image = py
+        .detach(|| crate::io::read_pink(bytes))
+        .map_err(|error| pink_error(py, error))?;
+    let shape = &image.shape;
+    Ok(match image.pixels {
+        Pixels::U8(values) => write(py, values, shape)?.into_any(),
+        Pixels::I32(values) => write(py, values, shape)?.into_any(),
+        Pixels::F32(values) => write(py, values, shape)?.into_any(),
+        Pixels::F64(values) => write(py, values, shape)?.into_any(),
+    })
+}
+
+fn pink_bytes<'py, T: numpy::Element + crate::io::Sample + Sync>(
+    py: Python<'py>,
+    array: &Bound<'py, PyArrayDyn<T>>,
+) -> PyResult<Bound<'py, PyBytes>> {
+    let array = array.readonly();
+    let values = match array.as_slice() {
+        Ok(slice) => std::borrow::Cow::Borrowed(slice),
+        Err(_) => std::borrow::Cow::Owned(array.as_array().iter().copied().collect::<Vec<T>>()),
+    };
+    let shape = array.shape().to_vec();
+    let bytes = py
+        .detach(|| crate::io::write_pink(&shape, &values))
+        .map_err(|error| pink_error(py, error))?;
+    Ok(PyBytes::new(py, &bytes))
+}
+
+/// Serializes a 2D or 3D array as the bytes of a Pink PGM file.
+#[pyfunction]
+fn _write_pink_bytes<'py>(
+    py: Python<'py>,
+    array: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyBytes>> {
+    if let Ok(a) = array.cast::<PyArrayDyn<u8>>() {
+        pink_bytes(py, a)
+    } else if let Ok(a) = array.cast::<PyArrayDyn<i32>>() {
+        pink_bytes(py, a)
+    } else if let Ok(a) = array.cast::<PyArrayDyn<f32>>() {
+        pink_bytes(py, a)
+    } else if let Ok(a) = array.cast::<PyArrayDyn<f64>>() {
+        pink_bytes(py, a)
+    } else {
+        Err(PyTypeError::new_err(
+            "unsupported dtype: expected uint8, int32, float32 or float64",
+        ))
+    }
 }
 
 type Skeleton = fn(&[bool], &[usize], Adjacency, Option<&[i32]>, Option<&[bool]>) -> Vec<bool>;
@@ -254,6 +360,35 @@ fn _parallel_skeleton<'py>(
     }
 }
 
+/// A negative `max_steps` runs until stability.
+fn steps(max_steps: i64) -> Option<usize> {
+    (max_steps >= 0).then_some(max_steps as usize)
+}
+
+#[pyfunction]
+fn _zhang_wang_thinning<'py>(
+    py: Python<'py>,
+    mask: Mask<'py>,
+    max_steps: i64,
+) -> Output<'py, bool> {
+    let (image, shape) = read(&mask);
+    let result = py.detach(|| crate::parallel2d::zhang_wang(&image, &shape, steps(max_steps)));
+    write(py, result, &shape)
+}
+
+#[pyfunction]
+fn _guo_hall_thinning<'py>(
+    py: Python<'py>,
+    mask: Mask<'py>,
+    variant: u8,
+    max_steps: i64,
+) -> Output<'py, bool> {
+    let (image, shape) = read(&mask);
+    let result =
+        py.detach(|| crate::parallel2d::guo_hall(&image, &shape, variant, steps(max_steps)));
+    write(py, result, &shape)
+}
+
 type Gray<'py> = PyReadonlyArrayDyn<'py, u8>;
 
 /// Data of an optional uint8 array (the condition image).
@@ -382,6 +517,11 @@ fn _core(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(_euler_characteristic, module)?)?;
     module.add_function(wrap_pyfunction!(_topology, module)?)?;
     module.add_function(wrap_pyfunction!(_squared_distance, module)?)?;
+    module.add_function(wrap_pyfunction!(_distance_map, module)?)?;
+    module.add_function(wrap_pyfunction!(_read_pink_bytes, module)?)?;
+    module.add_function(wrap_pyfunction!(_write_pink_bytes, module)?)?;
+    module.add_function(wrap_pyfunction!(_zhang_wang_thinning, module)?)?;
+    module.add_function(wrap_pyfunction!(_guo_hall_thinning, module)?)?;
     module.add_function(wrap_pyfunction!(_ultimate_skeleton, module)?)?;
     module.add_function(wrap_pyfunction!(_curvilinear_skeleton, module)?)?;
     module.add_function(wrap_pyfunction!(_topological_watershed, module)?)?;

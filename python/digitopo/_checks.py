@@ -15,6 +15,30 @@ class DigitopoError(ValueError):
 
 
 _CONNECTIVITIES = {2: (4, 8), 3: (6, 26), 4: (8, 80)}
+_INT32_MIN = int(np.iinfo(np.int32).min)
+_INT32_MAX = int(np.iinfo(np.int32).max)
+
+
+def check_extent(array: np.ndarray) -> None:
+    """Refuse an empty axis, as pink26's binding does."""
+    for axis, size in enumerate(array.shape):
+        if size == 0:
+            raise ValueError(f"shape[{axis}] = {size} must be positive")
+
+
+def prepare_max_steps(max_steps: int | None) -> int:
+    """Return the C value of max_steps: -1 (until stability) for None."""
+    if max_steps is None:
+        return -1
+    try:
+        value = operator.index(max_steps)
+    except TypeError:
+        raise TypeError(
+            f"max_steps must be an integer or None, got {type(max_steps).__name__}"
+        ) from None
+    if not _INT32_MIN <= value <= _INT32_MAX:
+        raise ValueError(f"max_steps {value} does not fit in int32")
+    return value
 
 
 def prepare_image(image: ArrayLike, connectivity: int, dims=(2, 3)) -> tuple[np.ndarray, int]:
