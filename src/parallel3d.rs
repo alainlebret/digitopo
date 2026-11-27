@@ -21,6 +21,7 @@ use crate::Adjacency;
 use crate::error::{Result, check_image, check_same};
 use crate::grid::{Grid, cube_bit};
 use crate::numbers::{Neighbourhood, pink_masks};
+use rayon::prelude::*;
 
 const S_OBJECT: u8 = 1;
 const S_SIMPLE: u8 = 2;
@@ -508,13 +509,38 @@ impl Framed {
             .numbers32(self.config(p), Adjacency::Large)
     }
 
-    /// Marks the simple object points not in I.
+    /// Adds `flag` to the points where `test` holds. `test` must not depend
+    /// on the flags this pass sets (it reads the object points and the
+    /// flags of earlier passes): the pass is then independent of the scan
+    /// order, and runs in parallel.
+    fn mark_where(&mut self, flag: u8, test: impl Fn(&Self, usize) -> bool + Sync) {
+        let marks: Vec<bool> = (0..self.n).into_par_iter().map(|i| test(self, i)).collect();
+        self.f
+            .par_iter_mut()
+            .zip(marks.par_iter())
+            .for_each(|(v, &m)| {
+                if m {
+                    *v |= flag;
+                }
+            });
+    }
+
+    /// Marks the simple object points not in I. Independent of the scan
+    /// order (simple26 only reads whether the neighbours are object
+    /// points): computed in parallel, then applied.
     fn mark_simple(&mut self, inhibit: &[u8]) {
-        for i in 0..self.n {
-            if is_object(self.f[i]) && inhibit[i] & I_INHIBIT == 0 && self.simple26(i) {
-                self.f[i] |= S_SIMPLE;
-            }
-        }
+        let marks: Vec<bool> = (0..self.n)
+            .into_par_iter()
+            .map(|i| is_object(self.f[i]) && inhibit[i] & I_INHIBIT == 0 && self.simple26(i))
+            .collect();
+        self.f
+            .par_iter_mut()
+            .zip(marks.par_iter())
+            .for_each(|(v, &m)| {
+                if m {
+                    *v |= S_SIMPLE;
+                }
+            });
     }
 
     /// For each simple point in raster order: extract_vois, the match, and
@@ -539,27 +565,30 @@ impl Framed {
 
     /// pink26_publish_marks.
     fn publish_marks(&mut self) {
-        for v in self.f.iter_mut() {
+        self.f.par_iter_mut().for_each(|v| {
             if is_dcrucial(*v) {
                 *v |= S_PRIOR;
             }
-        }
+        });
     }
 
     /// T := [S \ P] U marked points; S := T, values back to S_OBJECT.
     fn remove(&mut self, kept: u8) -> bool {
-        let mut nonstab = false;
-        for v in self.f.iter_mut() {
-            if *v != 0 {
+        self.f
+            .par_iter_mut()
+            .map(|v| {
+                if *v == 0 {
+                    return false;
+                }
                 if !is_simple(*v) || *v & kept != 0 {
                     *v = S_OBJECT;
+                    false
                 } else {
                     *v = 0;
-                    nonstab = true;
+                    true
                 }
-            }
-        }
-        nonstab
+            })
+            .reduce(|| false, |a, b| a || b)
     }
 }
 
@@ -631,18 +660,18 @@ pub fn ck3a(
         fr.scan(match2s);
         fr.scan(match1s);
         // Curve points (3), NEW_ISTHMUS: T = 2 and T bar = 1.
-        for i in 0..fr.n {
-            if is_object(fr.f[i]) && !is_simple(fr.f[i]) && fr.top26(i) == (2, 1) {
-                fr.f[i] |= S_CURVE;
-            }
-        }
-        for i in 0..fr.n {
-            fr.f[i] &= !S_DCRUCIAL;
-            if fr.f[i] & S_CURVE != 0 {
-                fr.f[i] &= !S_SIMPLE;
-                inhibit[i] = I_INHIBIT;
-            }
-        }
+        fr.mark_where(S_CURVE, |fr, i| {
+            is_object(fr.f[i]) && !is_simple(fr.f[i]) && fr.top26(i) == (2, 1)
+        });
+        fr.f.par_iter_mut()
+            .zip(inhibit.par_iter_mut())
+            .for_each(|(v, h)| {
+                *v &= !S_DCRUCIAL;
+                if *v & S_CURVE != 0 {
+                    *v &= !S_SIMPLE;
+                    *h = I_INHIBIT;
+                }
+            });
         fr.scan(match2);
         fr.publish_marks();
         fr.scan(match1_prior);
@@ -667,21 +696,18 @@ pub fn ack3a(
     while nonstab && step < steps(max_steps) {
         step += 1;
         // Curve points (3): T > 1.
-        for i in 0..fr.n {
-            if is_object(fr.f[i]) {
-                debug_assert!(!fr.is_border(i));
-                if fr.neighbourhood.t_above_one(fr.config(i), Adjacency::Large) {
-                    fr.f[i] |= S_CURVE;
-                }
-            }
-        }
+        fr.mark_where(S_CURVE, |fr, i| {
+            is_object(fr.f[i]) && fr.neighbourhood.t_above_one(fr.config(i), Adjacency::Large)
+        });
         fr.mark_simple(&inhibit);
-        for i in 0..fr.n {
-            if fr.f[i] & S_CURVE != 0 {
-                fr.f[i] &= !S_SIMPLE;
-                inhibit[i] |= I_INHIBIT;
-            }
-        }
+        fr.f.par_iter_mut()
+            .zip(inhibit.par_iter_mut())
+            .for_each(|(v, h)| {
+                if *v & S_CURVE != 0 {
+                    *v &= !S_SIMPLE;
+                    *h |= I_INHIBIT;
+                }
+            });
         fr.scan(asym_match2);
         fr.scan(asym_match1);
         fr.scan(asym_match0_all_blocks);
@@ -707,20 +733,20 @@ pub fn sk3(
         // Surface points (2).
         fr.scan(match2s);
         // Surface points (3), NEW_ISTHMUS: T bar = 2 and T = 1.
-        for i in 0..fr.n {
-            if is_object(fr.f[i]) && !is_simple(fr.f[i]) && fr.top26(i) == (1, 2) {
-                fr.f[i] |= S_SURF;
-            }
-        }
-        for i in 0..fr.n {
-            fr.f[i] &= !S_DCRUCIAL;
-            if fr.f[i] & S_SURF != 0 {
-                inhibit[i] = I_INHIBIT;
-            }
-            if inhibit[i] != 0 {
-                fr.f[i] &= !S_SIMPLE;
-            }
-        }
+        fr.mark_where(S_SURF, |fr, i| {
+            is_object(fr.f[i]) && !is_simple(fr.f[i]) && fr.top26(i) == (1, 2)
+        });
+        fr.f.par_iter_mut()
+            .zip(inhibit.par_iter_mut())
+            .for_each(|(v, h)| {
+                *v &= !S_DCRUCIAL;
+                if *v & S_SURF != 0 {
+                    *h = I_INHIBIT;
+                }
+                if *h != 0 {
+                    *v &= !S_SIMPLE;
+                }
+            });
         fr.scan(match2);
         fr.publish_marks();
         fr.scan(match1_prior);

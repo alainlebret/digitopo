@@ -26,6 +26,7 @@ use crate::Adjacency;
 use crate::error::{Error, Result, check_image, check_same};
 use crate::grid::{Grid, order};
 use crate::numbers::pink_masks;
+use rayon::prelude::*;
 
 const S_OBJECT: u8 = 1;
 const S_SIMPLE: u8 = 2;
@@ -328,6 +329,45 @@ fn steps(max_steps: Option<usize>) -> usize {
     max_steps.unwrap_or(1_000_000_000)
 }
 
+/// `out[i] = value(i)` for every point, in parallel. Used only for passes
+/// that are independent of the scan order: `value` reads data that the
+/// pass does not change.
+fn par_fill(out: &mut [u8], value: impl Fn(usize) -> u8 + Sync) {
+    const CHUNK: usize = 1 << 12;
+    out.par_chunks_mut(CHUNK)
+        .enumerate()
+        .for_each(|(c, chunk)| {
+            for (k, v) in chunk.iter_mut().enumerate() {
+                *v = value(c * CHUNK + k);
+            }
+        });
+}
+
+/// Ends a step: `keep(value, i)` decides whether an object point stays; the
+/// kept points get `object`, the others 0. Returns whether a point went.
+fn par_settle(f: &mut [u8], object: u8, keep: impl Fn(u8, usize) -> bool + Sync) -> bool {
+    f.par_iter_mut()
+        .enumerate()
+        .map(|(i, v)| {
+            if *v == 0 {
+                return false;
+            }
+            let stays = keep(*v, i);
+            *v = if stays { object } else { 0 };
+            !stays
+        })
+        .reduce(|| false, |a, b| a || b)
+}
+
+/// Marks with `flag` the points where `marked` is nonzero.
+fn par_mark(f: &mut [u8], marked: &[u8], flag: u8, replace: bool) {
+    f.par_iter_mut().zip(marked.par_iter()).for_each(|(v, &m)| {
+        if m != 0 {
+            *v = if replace { flag } else { *v | flag };
+        }
+    });
+}
+
 /// lskelMK2: ultimate symmetric thinning.
 pub fn mk2(
     image: &[bool],
@@ -341,50 +381,35 @@ pub fn mk2(
     let n = fr.f.len();
     let mut r = vec![0u8; n];
     let mut t = vec![0u8; n];
+    let mut m = vec![0u8; n];
     let around = fr.around;
     let (mut step, mut nonstab) = (0, true);
     while nonstab && step < steps(max_steps) {
-        nonstab = false;
         step += 1;
-        for i in 0..n {
-            if fr.f[i] == 1 && fr.simple8(i) {
-                fr.f[i] = 2;
-            }
-        }
-        r.fill(0);
-        for i in 0..n {
-            if fr.f[i] == 2 && bertrand_match3(fr.vois(i)) {
-                r[i] = 1;
-            }
-        }
-        for i in 0..n {
-            t[i] = (fr.f[i] == 1 || r[i] != 0 || inhibit[i] != 0) as u8;
-        }
+        // Every pass of a step is independent of the scan order (simple8 only
+        // reads whether the neighbours are object points; the other passes
+        // read arrays they do not write): they run in parallel.
+        par_fill(&mut m, |i| (fr.f[i] == 1 && fr.simple8(i)) as u8);
+        par_mark(&mut fr.f, &m, 2, true);
+        par_fill(&mut r, |i| {
+            (fr.f[i] == 2 && bertrand_match3(fr.vois(i))) as u8
+        });
+        par_fill(&mut t, |i| {
+            (fr.f[i] == 1 || r[i] != 0 || inhibit[i] != 0) as u8
+        });
         // R := dilation of T by the 8 neighbours (nbvois8 >= 1). T is empty
         // near the frame (the object is 2 pixels away), so the border is 0.
-        for i in 0..n {
-            let (column, row) = (i % fr.rs, i / fr.rs);
-            r[i] = (column >= 1
-                && column + 1 < fr.rs
+        let (rs, cs) = (fr.rs, fr.cs);
+        par_fill(&mut r, |i| {
+            let (column, row) = (i % rs, i / rs);
+            (column >= 1
+                && column + 1 < rs
                 && row >= 1
-                && row + 1 < fr.cs
-                && around.iter().any(|&o| t[(i as isize + o) as usize] != 0))
-                as u8;
-        }
-        for i in 0..n {
-            t[i] = (t[i] != 0 || (fr.f[i] != 0 && r[i] == 0)) as u8;
-        }
-        for i in 0..n {
-            if fr.f[i] != 0 && t[i] == 0 {
-                fr.f[i] = 0;
-                nonstab = true;
-            }
-        }
-        for v in fr.f.iter_mut() {
-            if *v != 0 {
-                *v = 1;
-            }
-        }
+                && row + 1 < cs
+                && around.iter().any(|&o| t[(i as isize + o) as usize] != 0)) as u8
+        });
+        // T := T + [S \ R]; S := S \ (points not in T); normalise.
+        nonstab = par_settle(&mut fr.f, 1, |_, i| t[i] != 0 || r[i] == 0);
     }
     Ok(fr.result())
 }
@@ -401,16 +426,17 @@ pub fn nk2b(
     let inhibit = fr.framed_mask(inhibit);
     let n = fr.f.len();
     let mut t = vec![0u8; n];
+    let mut m = vec![0u8; n];
     let (mut step, mut nonstab) = (0, true);
     while nonstab && step < steps(max_steps) {
-        nonstab = false;
         step += 1;
         t.fill(0);
-        for i in 0..n {
-            if fr.f[i] == 1 && fr.simple8(i) && inhibit[i] == 0 {
-                fr.f[i] = 2;
-            }
-        }
+        par_fill(&mut m, |i| {
+            (fr.f[i] == 1 && inhibit[i] == 0 && fr.simple8(i)) as u8
+        });
+        par_mark(&mut fr.f, &m, 2, true);
+        // The matching scan stays sequential: a matched point is unmarked
+        // (F[i] = 1) during the scan, and the next points see it.
         for i in 0..n {
             if fr.f[i] == 2 {
                 let v = fr.vois(i);
@@ -433,17 +459,7 @@ pub fn nk2b(
                 }
             }
         }
-        for i in 0..n {
-            if fr.f[i] == 2 && t[i] == 0 {
-                fr.f[i] = 0;
-                nonstab = true;
-            }
-        }
-        for v in fr.f.iter_mut() {
-            if *v != 0 {
-                *v = 1;
-            }
-        }
+        nonstab = par_settle(&mut fr.f, 1, |v, i| v != 2 || t[i] != 0);
     }
     Ok(fr.result())
 }
@@ -460,57 +476,42 @@ pub fn ck2(
     let mut inhibit = fr.framed_mask(inhibit);
     let n = fr.f.len();
     let mut t = vec![0u8; n];
+    let mut m = vec![0u8; n];
     let (mut step, mut nonstab) = (0, true);
     while nonstab && step < steps(max_steps) {
-        nonstab = false;
         step += 1;
-        t.fill(0);
-        for i in 0..n {
-            if fr.f[i] != 0 && fr.simple8(i) {
-                fr.f[i] |= S_SIMPLE;
-            }
-        }
-        for i in 0..n {
-            if fr.f[i] != 0 {
-                // Pink: a simple point matching mc_match1, else a point with t8 > 1.
-                if (is_simple_flag(fr.f[i]) && mc_match1(fr.vois(i))) || fr.t8(i) > 1 {
-                    inhibit[i] = I_INHIBIT;
+        // Every pass is independent of the scan order: in parallel.
+        par_fill(&mut m, |i| (fr.f[i] != 0 && fr.simple8(i)) as u8);
+        par_mark(&mut fr.f, &m, S_SIMPLE, false);
+        // Pink: a simple point matching mc_match1, else a point with t8 > 1.
+        par_fill(&mut m, |i| {
+            (fr.f[i] != 0 && ((is_simple_flag(fr.f[i]) && mc_match1(fr.vois(i))) || fr.t8(i) > 1))
+                as u8
+        });
+        par_mark(&mut inhibit, &m, I_INHIBIT, true);
+        fr.f.par_iter_mut()
+            .zip(inhibit.par_iter())
+            .for_each(|(v, &h)| {
+                if h == I_INHIBIT {
+                    *v &= !S_SIMPLE;
                 }
+            });
+        par_fill(&mut t, |i| {
+            if !is_simple_flag(fr.f[i]) {
+                return 0;
             }
-        }
-        for i in 0..n {
-            if inhibit[i] == I_INHIBIT {
-                fr.f[i] &= !S_SIMPLE;
-            }
-        }
-        for i in 0..n {
-            if is_simple_flag(fr.f[i]) {
-                let v = fr.vois(i);
-                let w = if has_vois2(&fr, i) {
-                    Some(fr.vois2(i))
-                } else {
-                    None
-                };
-                if mc_match1(v)
-                    || w.is_some_and(|w| mc_match2(v, w) || mc_match3(v, w) || mc_match4(v, w))
-                    || mc_match5(v)
-                    || mc_match6(v)
-                {
-                    t[i] = 1;
-                }
-            }
-        }
-        for i in 0..n {
-            if is_simple_flag(fr.f[i]) && t[i] == 0 {
-                fr.f[i] = 0;
-                nonstab = true;
-            }
-        }
-        for v in fr.f.iter_mut() {
-            if *v != 0 {
-                *v = S_OBJECT;
-            }
-        }
+            let v = fr.vois(i);
+            let w = if has_vois2(&fr, i) {
+                Some(fr.vois2(i))
+            } else {
+                None
+            };
+            (mc_match1(v)
+                || w.is_some_and(|w| mc_match2(v, w) || mc_match3(v, w) || mc_match4(v, w))
+                || mc_match5(v)
+                || mc_match6(v)) as u8
+        });
+        nonstab = par_settle(&mut fr.f, S_OBJECT, |v, i| !is_simple_flag(v) || t[i] != 0);
     }
     Ok(fr.result())
 }

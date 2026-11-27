@@ -115,4 +115,4 @@ Decisions on `measure.branches` (2026-11-27):
 
 ## Open points
 
-- All the skeletons run on one core. The parallel skeletons (critical kernels) remove points in parallel steps, but digitopo scans each step in Pink's raster order, as Pink does; several of these scans could run on all cores without changing the result (for example the simplicity pass of lskelMK2).
+- The parallel thinnings run their passes that do not depend on the scan order on all cores (the marking of the simple points, the masks of MK2 and CK2, the isthmus points of CK3a, ACK3a and SK3, the removals): MK2 is 5.7 times faster on 1024^2, MK3 1.6 times on 128^3. The passes whose marks change the next points of the scan stay sequential, in Pink's order. The sequential skeletons compute their initial constraints in parallel in 3D only: in 2D, a parallel pass slowed the sequential loop that follows.

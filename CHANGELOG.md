@@ -10,6 +10,7 @@ numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The Rust API returns `Result` everywhere (`digitopo::Error`): bad arguments no longer panic. From Python, an error of the core raises `digitopo.DigitopoError`.
 - pink26's size limits (2^24 points for the grey-level operators, 2^25 for the watershed, 2^31 pixels for the 2D thinnings) are lifted: digitopo handles images up to about 4 x 10^9 points.
+- The parallel thinnings run their order-independent passes on all cores (same results): `parallel_skeleton` is 5.7 times faster for MK2 (2D 1024^2), 1.6 to 2.3 times for the 3D variants (128^3).
 
 Version 0.0.1 has not been published yet. It holds everything below.
 

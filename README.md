@@ -55,8 +55,8 @@ Speed on a laptop with 11 cores (Apple silicon), best of 5 runs, `benches/compar
 | 3D 128^3 | `point_types` | 1.10 s | 0.12 s | 0.014 s |
 | 3D 128^3 | `ultimate_skeleton` | 1.57 s | 0.71 s | 0.64 s |
 | 3D 128^3 | `curvilinear_skeleton` | 12.5 s | 2.1 s | 2.0 s |
-| 2D 1024 x 1024 | `parallel_skeleton` (ultimate, symmetric) | 1.89 s | | 2.10 s |
-| 3D 128^3 | `parallel_skeleton` (ultimate, symmetric) | 4.29 s | | 1.37 s |
+| 2D 1024 x 1024 | `parallel_skeleton` (ultimate, symmetric) | 1.89 s | | 0.38 s |
+| 3D 128^3 | `parallel_skeleton` (ultimate, symmetric) | 4.29 s | | 0.90 s |
 | 2D 1024 x 1024 | `topological_watershed` | 0.65 s | | 0.38 s |
 | 3D 128^3 | `topological_watershed` | 6.23 s | | 3.56 s |
 | 3D 128^3 | `watershed_lines` | 5.14 s | | 3.15 s |

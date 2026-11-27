@@ -27,6 +27,7 @@ use crate::cube::Cube;
 use crate::grid::{Grid, Padded, order};
 use crate::numbers::Neighbourhood;
 use crate::pink_rbt::PinkTree;
+use rayon::prelude::*;
 
 /// Pink's neighbour offsets, in Pink's direction order.
 struct PinkOrder {
@@ -376,9 +377,20 @@ pub fn curvilinear_skeleton(
     let size = t.flags.len();
     let three_d = shape.len() == 3;
     let factor: i32 = if three_d { 30 } else { 10 };
-    for x in 0..size {
-        if t.flags[x] & INHIBIT != 0 || (t.object(x) && t.t_above_one(t.config(x))) {
-            t.flags[x] |= CONSTRAINT;
+    // The initial constraints only read the object points (independent of
+    // the scan order). In 3D, where T costs most, they are computed in
+    // parallel: 4 % faster on 128^3; in 2D the parallel pass slowed the
+    // sequential loop that follows (6 % on 1024^2), so it stays sequential.
+    let constrained_at =
+        |x: usize| t.flags[x] & INHIBIT != 0 || (t.object(x) && t.t_above_one(t.config(x)));
+    let constrained: Vec<bool> = if three_d {
+        (0..size).into_par_iter().map(constrained_at).collect()
+    } else {
+        (0..size).map(constrained_at).collect()
+    };
+    for (flag, &c) in t.flags.iter_mut().zip(&constrained) {
+        if c {
+            *flag |= CONSTRAINT;
         }
     }
     // Neighbours visited after a removal, and the border test: face
