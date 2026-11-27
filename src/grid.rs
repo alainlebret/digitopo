@@ -94,7 +94,7 @@ pub(crate) mod order {
 }
 
 /// Bit of direction `d` in a configuration of dimension `dim` (see [`order::cube`]).
-pub(crate) fn cube_bit(dim: usize, d: Direction) -> u32 {
+pub fn cube_bit(dim: usize, d: Direction) -> u32 {
     let [p, r, c] = d;
     let (code, centre) = if dim == 2 {
         ((r + 1) + 3 * (c + 1), 4)

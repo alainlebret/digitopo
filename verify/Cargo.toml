@@ -1,0 +1,19 @@
+# Exhaustive comparison of digitopo's topology primitives with the Pink C
+# functions they replace (pink26's copy of Pink). Not published, and not a
+# member of digitopo's build: the empty [workspace] table makes this package
+# a workspace of its own. Run `cargo test --release` in this directory.
+[package]
+name = "digitopo-verify"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.85"
+license = "CECILL-2.1"
+publish = false
+
+[workspace]
+
+[dependencies]
+digitopo = { path = ".." }
+
+[build-dependencies]
+cc = "1"

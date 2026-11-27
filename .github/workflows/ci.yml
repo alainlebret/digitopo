@@ -1,5 +1,7 @@
 # Continuous integration: Rust tests, Python tests on Linux, macOS and
-# Windows, and the point-by-point comparison with pink26 (the oracle).
+# Windows, the point-by-point comparison with pink26 (the oracle), and the
+# exhaustive comparison of the topology primitives with Pink's C functions
+# (verify/).
 name: CI
 
 on:
@@ -100,3 +102,34 @@ jobs:
           python -m pip install ".[test]"
       - name: All tests, oracle included
         run: python -m pytest -q tests/python
+
+  verify:
+    name: Exhaustive comparison with Pink's C topology functions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check out pink26
+        uses: actions/checkout@v4
+        with:
+          repository: alainlebret/pink26
+          path: pink26
+          # A token with read access is needed if pink26 is private.
+          token: ${{ secrets.PINK26_TOKEN || github.token }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: verify
+      - name: Format and Clippy
+        working-directory: verify
+        env:
+          PINK26_DIR: ${{ github.workspace }}/pink26
+        run: |
+          cargo fmt --check
+          cargo clippy --release --all-targets -- -D warnings
+      - name: All 2^26 (3D) and 2^8 (2D) configurations, grey-level neighbourhoods
+        working-directory: verify
+        env:
+          PINK26_DIR: ${{ github.workspace }}/pink26
+        run: cargo test --release -- --nocapture

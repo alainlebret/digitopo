@@ -38,6 +38,15 @@ mod python;
 
 pub use error::{Error, Result};
 
+/// What the verification package (`verify/`, unpublished) compares with
+/// Pink's C functions: the topological numbers and simplicity tests that
+/// replaced them. Not part of the API.
+#[doc(hidden)]
+pub mod verification {
+    pub use crate::grid::cube_bit;
+    pub use crate::numbers::{Neighbourhood, PinkMasks, pink_masks};
+}
+
 /// Adjacency of the object; the background uses the other one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Adjacency {

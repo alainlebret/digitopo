@@ -19,7 +19,9 @@ use crate::error::{Result, check_image};
 use crate::grid::{Padded, configuration32};
 
 /// Neighbour graph of the 3^d - 1 neighbours of a point (d = 2 or 3).
-pub(crate) struct Neighbourhood {
+/// Public only for the verification package (`verify/`, see `verification`).
+#[doc(hidden)]
+pub struct Neighbourhood {
     /// All neighbours.
     all: u32,
     /// Neighbours sharing a face with the centre (4 or 6).
@@ -483,7 +485,8 @@ mod timing {
 /// each adjacency of the object, and (T8, T4 bar) as in Pink's TopoTab.
 /// Built once from [`Neighbourhood`], shared by the operators ported from
 /// Pink (grey-level operators, parallel 2D thinnings, masks of the 3D ones).
-pub(crate) struct PinkMasks {
+#[doc(hidden)]
+pub struct PinkMasks {
     /// `simple[adjacency as usize][mask]`.
     pub simple: [[bool; 256]; 2],
     /// (T8, T4 bar) of the 8-connected object of each mask.
@@ -491,7 +494,8 @@ pub(crate) struct PinkMasks {
 }
 
 /// The tables of [`PinkMasks`], built on first use.
-pub(crate) fn pink_masks() -> &'static PinkMasks {
+#[doc(hidden)]
+pub fn pink_masks() -> &'static PinkMasks {
     static TABLES: std::sync::OnceLock<PinkMasks> = std::sync::OnceLock::new();
     TABLES.get_or_init(|| {
         let neighbourhood = Neighbourhood::new(2);
