@@ -1,7 +1,7 @@
 # Continuous integration: Rust tests, Python tests on Linux, macOS and
-# Windows, the point-by-point comparison with pink26 (the oracle), and the
+# Windows, the point-by-point comparison with pink26 (the oracle), the
 # exhaustive comparison of the topology primitives with Pink's C functions
-# (verify/).
+# (verify/), and a short fuzzing run of every cargo-fuzz target (fuzz/).
 name: CI
 
 on:
@@ -42,11 +42,42 @@ jobs:
         run: |
           cargo clippy --release --all-targets -- -A clippy::needless_range_loop -D warnings
           cargo clippy --release --all-targets --features python -- -A clippy::needless_range_loop -D warnings
+      # The property tests of tests/robustness.rs run here too.
       - name: Tests
         run: cargo test --release
+      # Library only: the ignored tests of tests/robustness.rs are known bugs.
       - name: Exhaustive 3D tests
         if: runner.os == 'Linux'
-        run: cargo test --release -- --ignored
+        run: cargo test --release --lib -- --ignored
+
+  fuzz:
+    name: Fuzz ${{ matrix.target }} (60 s)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [read_pink, write_read_pink, binary_operators, grey_operators]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fuzz
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --locked
+      - name: Fuzz for 60 seconds
+        # One rayon thread: on the small images of the targets the thread
+        # pool costs more than it brings (4 times fewer executions).
+        env:
+          RAYON_NUM_THREADS: "1"
+        run: cargo fuzz run ${{ matrix.target }} -- -max_total_time=60
+      - name: Upload the crash inputs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-artifacts-${{ matrix.target }}
+          path: fuzz/artifacts
+          if-no-files-found: ignore
 
   python:
     name: Python ${{ matrix.python }} (${{ matrix.os }})

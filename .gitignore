@@ -8,3 +8,7 @@ __pycache__/
 .pytest_cache/
 /site
 /verify/target
+/fuzz/target
+/fuzz/corpus
+/fuzz/artifacts
+/fuzz/coverage

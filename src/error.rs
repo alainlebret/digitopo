@@ -101,7 +101,9 @@ pub(crate) fn check_image(
     // The frame of up to 2 points on every side must fit too.
     let framed = shape
         .iter()
-        .try_fold(1usize, |acc, &n| acc.checked_mul(n + 4))
+        .try_fold(1usize, |acc, &n| {
+            n.checked_add(4).and_then(|m| acc.checked_mul(m))
+        })
         .unwrap_or(usize::MAX);
     if framed > MAX_POINTS {
         return Err(Error::TooLarge {

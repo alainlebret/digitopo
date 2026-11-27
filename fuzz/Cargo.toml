@@ -1,0 +1,48 @@
+[package]
+name = "digitopo-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+license = "CECILL-2.1"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+arbitrary = { version = "1", features = ["derive"] }
+libfuzzer-sys = "0.4"
+
+[dependencies.digitopo]
+path = ".."
+
+# Not a member of a workspace of the crate: built on its own, with nightly.
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "read_pink"
+path = "fuzz_targets/read_pink.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "write_read_pink"
+path = "fuzz_targets/write_read_pink.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "binary_operators"
+path = "fuzz_targets/binary_operators.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "grey_operators"
+path = "fuzz_targets/grey_operators.rs"
+test = false
+doc = false
+bench = false

@@ -373,7 +373,8 @@ pub fn curvilinear_skeleton(
     inhibit: Option<&[bool]>,
 ) -> Result<Vec<bool>> {
     check_thinning(image, shape, priority, inhibit)?;
-    let mut t = Thinning::new(image, shape, adjacency, priority, inhibit);
+    let priority = priority.map(safe_priority).transpose()?;
+    let mut t = Thinning::new(image, shape, adjacency, priority.as_deref(), inhibit);
     let size = t.flags.len();
     let three_d = shape.len() == 3;
     let factor: i32 = if three_d { 30 } else { 10 };
@@ -541,6 +542,39 @@ pub fn parallel_skeleton(
             shape.len()
         ))),
     }
+}
+
+// Pink computes the keys of the curvilinear skeleton, `30 * priority + d`
+// (d <= 44; `10 * priority + d` in 2D), in int32: these priorities cannot
+// overflow (C division truncates toward zero, as Rust's).
+const PASS_THROUGH_MIN: i32 = i32::MIN / 30;
+const PASS_THROUGH_MAX: i32 = (i32::MAX - 44) / 30;
+
+/// pink26's rule for the priorities of the curvilinear skeleton: kept when
+/// they all lie in the safe range, otherwise replaced by their dense rank
+/// (0 for the smallest, equal values get equal ranks), which keeps their
+/// order. (The Python package applies the same rule before the call.)
+fn safe_priority(priority: &[i32]) -> Result<std::borrow::Cow<'_, [i32]>> {
+    let safe = PASS_THROUGH_MIN..=PASS_THROUGH_MAX;
+    if priority.iter().all(|v| safe.contains(v)) {
+        return Ok(std::borrow::Cow::Borrowed(priority));
+    }
+    let mut distinct = priority.to_vec();
+    distinct.sort_unstable();
+    distinct.dedup();
+    if distinct.len() > PASS_THROUGH_MAX as usize + 1 {
+        return Err(Error::Argument(format!(
+            "priority has {} distinct values, at most {} are supported",
+            distinct.len(),
+            PASS_THROUGH_MAX as usize + 1
+        )));
+    }
+    Ok(std::borrow::Cow::Owned(
+        priority
+            .iter()
+            .map(|v| distinct.binary_search(v).expect("a value of the priority") as i32)
+            .collect(),
+    ))
 }
 
 /// Arguments of the skeletons: a 2D or 3D image, and a priority and an

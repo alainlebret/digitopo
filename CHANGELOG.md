@@ -6,6 +6,17 @@ numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- `skeleton::curvilinear_skeleton` (Rust API): a priority outside pink26's safe range overflowed the int32 keys; such priorities are now replaced by their dense rank, as pink26 and the Python package do (results unchanged from Python).
+- `error::check_image`: an axis close to `usize::MAX` overflowed in the size check.
+- `cube::Cube::is_simple_for`: a 2D configuration with bits above the 8 neighbours indexed outside the table.
+
+### Added
+
+- Robustness tests (`tests/robustness.rs`, proptest): every public Rust function on arbitrary arguments, never a panic, and invariants on valid ones. Fuzz targets (`fuzz/`, cargo-fuzz) for Pink files and the binary and grey-level operators; a fuzz job in the CI.
+- `verify/`: Pink's C topology functions compared with digitopo on all 2D and 3D configurations.
+
 ### Changed
 
 - The Rust API returns `Result` everywhere (`digitopo::Error`): bad arguments no longer panic. From Python, an error of the core raises `digitopo.DigitopoError`.

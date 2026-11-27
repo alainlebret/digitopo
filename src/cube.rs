@@ -168,7 +168,8 @@ impl Cube {
         if self.table.is_empty() {
             self.is_simple(configuration)
         } else {
-            self.table[configuration as usize]
+            // 2D: 8 neighbours; bits above them mean nothing.
+            self.table[(configuration & 0xff) as usize]
         }
     }
 }

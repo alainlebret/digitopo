@@ -24,3 +24,6 @@ python = ["dep:pyo3", "dep:numpy"]
 # same inlining whatever module the shared grid code is instantiated in.
 lto = "fat"
 codegen-units = 1
+
+[dev-dependencies]
+proptest = "1"
