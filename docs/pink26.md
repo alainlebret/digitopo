@@ -22,6 +22,8 @@ The correspondences:
 | `Pink26Error` | `DigitopoError` (a subclass of `ValueError`) |
 | no equivalent | `digitopo.evaluation` (`topology_errors`, `cl_dice`) |
 | no equivalent | `digitopo.measure` (`branches`, `prune`) |
+| no equivalent | `digitopo.interop` (`connectivity`, `skimage_connectivity`, `as_uint8`), `digitopo.watershed.watershed_labels` |
+| no equivalent | `convert=True` of the grey-level functions (the default `False` keeps pink26's rule: `uint8` only) |
 | `topology.euler_characteristic`, `topology.topology` | additions of digitopo in `digitopo.topology` |
 
 The names inherited from Pink are kept (for example `inhibit`, not

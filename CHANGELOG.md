@@ -6,6 +6,13 @@ numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added (conventions of scikit-image)
+
+- `digitopo.interop`: `connectivity(ndim, c)` and `skimage_connectivity(ndim, n)` convert between the connectivity of scikit-image (1 to `ndim`) and the number of neighbours; `as_uint8` converts a float image in [0, 1] (as `skimage.util.img_as_ubyte`), a `bool` or an integer image, and refuses what it would clip. `digitopo.connectivity` and `digitopo.skimage_connectivity` are also at the top level.
+- `convert=True` (keyword-only) in `grayscale.homotopic_thinning`, `homotopic_thickening`, `homotopic_kernel`, `lambda_kernel`, `watershed.topological_watershed` and `watershed_lines`: the image (and the condition) go through `as_uint8`. The default `False` keeps pink26's rule.
+- `watershed.watershed_labels(image, markers, connectivity)`: labelled markers and labelled basins, 0 on the lines, as `skimage.segmentation.watershed(..., watershed_line=True)`, with the lines of the topological watershed. Rust: `watershed::watershed_basins`.
+- Documentation page "digitopo with NumPy, SciPy and scikit-image".
+
 ### Fixed
 
 - `skeleton::curvilinear_skeleton` (Rust API): a priority outside pink26's safe range overflowed the int32 keys; such priorities are now replaced by their dense rank, as pink26 and the Python package do (results unchanged from Python).

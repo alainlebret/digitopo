@@ -371,6 +371,53 @@ pub fn watershed_lines(
     shape: &[usize],
     connectivity: u32,
 ) -> Result<Vec<bool>> {
+    let (tree, map) = marker_watershed(image, markers, shape, connectivity, false)?;
+    Ok(map.iter().map(|&c| !tree.is_leaf(c)).collect())
+}
+
+/// Basins of the watershed from markers: 0 on the lines, and on each basin
+/// a number from 1 to the number of basins, in the raster order of their
+/// first point.
+///
+/// Unlike [`watershed_lines`], the markers are the only points at level 0:
+/// the other points at 0 are raised to 1 first, so that two markers joined
+/// through points at 0 stay two basins (with a line between them). Markers
+/// that touch each other still form one basin. Every basin contains marker
+/// points, and every marker point is in a basin.
+pub fn watershed_basins(
+    image: &[u8],
+    markers: &[bool],
+    shape: &[usize],
+    connectivity: u32,
+) -> Result<Vec<u32>> {
+    let (tree, map) = marker_watershed(image, markers, shape, connectivity, true)?;
+    let mut number = vec![0u32; tree.level.len()];
+    let mut basins = 0u32;
+    Ok(map
+        .iter()
+        .map(|&c| {
+            if !tree.is_leaf(c) {
+                return 0;
+            }
+            if number[c] == 0 {
+                basins += 1;
+                number[c] = basins;
+            }
+            number[c]
+        })
+        .collect())
+}
+
+/// The watershed from markers, as Pink's command `watershed`: the component
+/// tree and the map point -> node after the lowering. With `only_markers`,
+/// the points at 0 that are not markers are raised to 1 first.
+fn marker_watershed(
+    image: &[u8],
+    markers: &[bool],
+    shape: &[usize],
+    connectivity: u32,
+    only_markers: bool,
+) -> Result<(Tree, Vec<usize>)> {
     check(image.len(), shape, connectivity)?;
     check_same("markers", Some(markers), image.len())?;
     if !markers.iter().any(|&m| m) {
@@ -379,7 +426,8 @@ pub fn watershed_lines(
         ));
     }
     let grid = Grid::new(shape, connectivity);
-    let mut f: Vec<u8> = image.iter().map(|&v| NDG_MAX - v).collect();
+    let floor = u8::from(only_markers);
+    let mut f: Vec<u8> = image.iter().map(|&v| NDG_MAX - v.max(floor)).collect();
     // Pink imposes the markers at the highest level of the inverted image.
     for (v, &m) in f.iter_mut().zip(markers) {
         if m {
@@ -393,7 +441,7 @@ pub fn watershed_lines(
         *v = tree.level[c];
     }
     watershed(&mut f, &grid, &tree, &mut map);
-    Ok(map.iter().map(|&c| !tree.is_leaf(c)).collect())
+    Ok((tree, map))
 }
 
 /// A 2D image with connectivity 4 or 8, or a 3D one with 6, 18 or 26.

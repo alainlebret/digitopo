@@ -62,6 +62,7 @@ Notes on lot 2:
 
 - `parallel_skeleton` gives pink26's results: Pink's lskelMK2, lskelNK2b and lskelCK2 in 2D, and pink26's corrected lskelMK3, lskelAMK3, lskelCK3a, lskelACK3a and lskelSK3 in 3D. Connectivity 8 or 26 only; the combinations that pink26 does not provide raise `DigitopoError`.
 - `topological_watershed` and `watershed_lines` give pink26's results (Pink's lwshedtopo with pink26's second pass), with connectivity 4 or 8 in 2D and 6, 18 or 26 in 3D. The image has no frame, unlike the topology and skeleton functions.
+- `interop` and `watershed.watershed_labels` have no equivalent in pink26. They follow the conventions of scikit-image, which the rest of the API does not: a connectivity from 1 to `ndim` (`connectivity`, `skimage_connectivity`), float images in [0, 1] (`as_uint8`, and the keyword-only `convert=True` of the grey-level functions, whose default keeps pink26's `uint8` rule), labelled markers and labelled basins (`watershed_labels`). The connectivity stays mandatory everywhere: a default would differ from one function of scikit-image to another.
 - `evaluation` has no equivalent in pink26. `topology_errors` returns signed differences (prediction minus reference) of global counts. `cl_dice` follows Shit et al. (CVPR 2021) with digitopo's curvilinear skeletons: the symmetric parallel one for connectivity 8 or 26, the sequential one for 4 or 6.
 
 ## Lot 3: from topology to measurement (implemented)

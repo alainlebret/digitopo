@@ -48,6 +48,7 @@ nav:
       - Evaluating a segmentation: examples/evaluation.md
       - Distance maps: examples/distance-maps.md
       - Pink PGM files: examples/pgm-files.md
+      - With NumPy, SciPy and scikit-image: examples/scikit-image.md
   - API reference:
       - reference.md
       - digitopo.topology: api/topology.md
@@ -58,6 +59,7 @@ nav:
       - digitopo.io: api/io.md
       - digitopo.evaluation: api/evaluation.md
       - digitopo.measure: api/measure.md
+      - digitopo.interop: api/interop.md
   - Correspondence with pink26: pink26.md
   - Design of the API: API.md
   - Releasing: RELEASING.md

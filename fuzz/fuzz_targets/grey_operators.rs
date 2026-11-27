@@ -68,6 +68,13 @@ fuzz_target!(|input: Input| {
             "watershed: at most the input"
         );
     }
+    if let Ok(basins) = watershed::watershed_basins(&img, &markers, &s, connectivity) {
+        assert_eq!(basins.len(), n);
+        assert!(
+            (0..n).all(|i| !markers[i] || basins[i] > 0),
+            "a marker outside the basins"
+        );
+    }
     if let Ok(lines) = watershed::watershed_lines(&img, &markers, &s, connectivity) {
         assert_eq!(lines.len(), n);
         assert!(

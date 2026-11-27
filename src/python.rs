@@ -354,6 +354,21 @@ fn _watershed_lines<'py>(
 }
 
 #[pyfunction]
+fn _watershed_basins<'py>(
+    py: Python<'py>,
+    image: PyReadonlyArrayDyn<'py, u8>,
+    markers: Mask<'py>,
+    connectivity: u32,
+) -> Output<'py, u32> {
+    let (data, shape) = read_u8(&image);
+    let (markers, _) = read(&markers);
+    let result = py
+        .detach(|| crate::watershed::watershed_basins(&data, &markers, &shape, connectivity))
+        .map_err(|e| raise(py, e))?;
+    write(py, result, &shape)
+}
+
+#[pyfunction]
 #[pyo3(signature = (mask, kind, symmetric, max_steps, inhibit=None))]
 fn _parallel_skeleton<'py>(
     py: Python<'py>,
@@ -564,6 +579,7 @@ fn _core(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(_curvilinear_skeleton, module)?)?;
     module.add_function(wrap_pyfunction!(_topological_watershed, module)?)?;
     module.add_function(wrap_pyfunction!(_watershed_lines, module)?)?;
+    module.add_function(wrap_pyfunction!(_watershed_basins, module)?)?;
     module.add_function(wrap_pyfunction!(_parallel_skeleton, module)?)?;
     module.add_function(wrap_pyfunction!(_branches, module)?)?;
     module.add_function(wrap_pyfunction!(_homotopic_thinning, module)?)?;

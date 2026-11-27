@@ -101,7 +101,8 @@ documentation.
   [grey-level operators](examples/grayscale.md),
   [evaluating a segmentation](examples/evaluation.md),
   [distance maps](examples/distance-maps.md),
-  [Pink PGM files](examples/pgm-files.md).
+  [Pink PGM files](examples/pgm-files.md),
+  [digitopo with NumPy, SciPy and scikit-image](examples/scikit-image.md).
 - [API reference](reference.md): every function, from the docstrings.
 
 The figures of these pages are made by the scripts of

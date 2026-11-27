@@ -84,6 +84,7 @@ from numpy.typing import ArrayLike
 
 from digitopo import _core
 from digitopo._checks import DigitopoError, check_extent, prepare_max_steps
+from digitopo.interop import as_uint8
 
 __all__ = [
     "homotopic_thinning",
@@ -93,17 +94,24 @@ __all__ = [
 ]
 
 
-def _prepare_uint8(name: str, value: ArrayLike) -> np.ndarray:
-    """Return value as a C-contiguous uint8 array; any other dtype is a TypeError."""
+def _prepare_uint8(name: str, value: ArrayLike, convert: bool = False) -> np.ndarray:
+    """Return value as a C-contiguous uint8 array; any other dtype is a TypeError.
+
+    With ``convert``, the value is converted by :func:`digitopo.interop.as_uint8`.
+    """
+    if convert:
+        return as_uint8(value)
     array = np.asarray(value)
     if array.dtype != np.uint8:
         raise TypeError(f"unsupported {name} dtype {array.dtype}: expected uint8")
     return np.ascontiguousarray(array)
 
 
-def _prepare_image(image: ArrayLike, connectivity: int) -> tuple[np.ndarray, int]:
+def _prepare_image(
+    image: ArrayLike, connectivity: int, convert: bool = False
+) -> tuple[np.ndarray, int]:
     """Check the image and the connectivity; return the uint8 array and the int."""
-    array = _prepare_uint8("image", image)
+    array = _prepare_uint8("image", image, convert)
     if array.ndim not in (2, 3):
         raise ValueError(f"expected a 2D or 3D array, got {array.ndim}D")
     try:
@@ -115,11 +123,13 @@ def _prepare_image(image: ArrayLike, connectivity: int) -> tuple[np.ndarray, int
     return array, connectivity
 
 
-def _prepare_condition(condition: ArrayLike | None, shape: tuple[int, ...]) -> np.ndarray | None:
+def _prepare_condition(
+    condition: ArrayLike | None, shape: tuple[int, ...], convert: bool = False
+) -> np.ndarray | None:
     """Check the condition image; return None or a C-contiguous uint8 array."""
     if condition is None:
         return None
-    array = _prepare_uint8("condition", condition)
+    array = _prepare_uint8("condition", condition, convert)
     if array.shape != shape:
         raise ValueError(
             f"condition has shape {array.shape}, expected the shape of the image {shape}"
@@ -162,6 +172,8 @@ def homotopic_thinning(
     connectivity: int,
     condition: ArrayLike | None = None,
     max_steps: int | None = None,
+    *,
+    convert: bool = False,
 ) -> np.ndarray:
     """Lower the destructible points of a grayscale image, step by step.
 
@@ -176,7 +188,7 @@ def homotopic_thinning(
     ----------
     image : array_like
         2D or 3D ``uint8`` array. Any other dtype, ``bool`` included, raises
-        ``TypeError``.
+        ``TypeError``, unless ``convert`` is true.
     connectivity : int
         Connectivity of the **minima**: 4 or 8 in 2D, 6 or 26 in 3D. The
         bright regions use the complementary connectivity (see the module
@@ -191,6 +203,11 @@ def homotopic_thinning(
         changes; ``0`` returns a copy of the image; ``k > 0`` runs at most
         ``k`` steps. The result after ``k + 1`` steps is at most the result
         after ``k`` steps at every point.
+    convert : bool, default False
+        If ``True``, ``image`` and ``condition`` are first converted by
+        :func:`digitopo.interop.as_uint8` (floats in [0, 1] as in
+        scikit-image, ``bool``, integers from 0 to 255). The result stays
+        ``uint8``. With ``False``, as in pink26, only ``uint8`` is accepted.
 
     Returns
     -------
@@ -201,8 +218,8 @@ def homotopic_thinning(
     Raises
     ------
     TypeError
-        If ``image`` or ``condition`` is not ``uint8``, or ``connectivity``
-        or ``max_steps`` is not an integer.
+        If ``image`` or ``condition`` is not ``uint8`` (without ``convert``),
+        or ``connectivity`` or ``max_steps`` is not an integer.
     ValueError
         If ``image`` is not 2D or 3D, ``connectivity`` is not accepted, or
         ``condition`` has another shape than ``image``.
@@ -255,8 +272,8 @@ def homotopic_thinning(
            [ 0,  0,  0,  0,  0,  0,  0],
            [ 0,  0,  0,  0,  0,  0,  0]], dtype=uint8)
     """
-    array, connectivity = _prepare_image(image, connectivity)
-    cond = _prepare_condition(condition, array.shape)
+    array, connectivity = _prepare_image(image, connectivity, convert)
+    cond = _prepare_condition(condition, array.shape, convert)
     steps = prepare_max_steps(max_steps)
     _check_homotopic(array, connectivity)
     return _core._homotopic_thinning(array, connectivity, cond, steps)
@@ -267,6 +284,8 @@ def homotopic_thickening(
     connectivity: int,
     condition: ArrayLike | None = None,
     max_steps: int | None = None,
+    *,
+    convert: bool = False,
 ) -> np.ndarray:
     """Raise the constructible points of a grayscale image, step by step.
 
@@ -279,7 +298,7 @@ def homotopic_thickening(
     ----------
     image : array_like
         2D or 3D ``uint8`` array. Any other dtype, ``bool`` included, raises
-        ``TypeError``.
+        ``TypeError``, unless ``convert`` is true.
     connectivity : int
         Connectivity of the **minima**: 4 or 8 in 2D, 6 or 26 in 3D (see the
         module documentation).
@@ -291,6 +310,11 @@ def homotopic_thickening(
     max_steps : int or None, default None
         As for :func:`homotopic_thinning`. The result after ``k + 1`` steps
         is at least the result after ``k`` steps at every point.
+    convert : bool, default False
+        If ``True``, ``image`` and ``condition`` are first converted by
+        :func:`digitopo.interop.as_uint8` (floats in [0, 1] as in
+        scikit-image, ``bool``, integers from 0 to 255). The result stays
+        ``uint8``. With ``False``, as in pink26, only ``uint8`` is accepted.
 
     Returns
     -------
@@ -345,8 +369,8 @@ def homotopic_thickening(
            [255, 255, 255, 255, 255, 255, 255],
            [255, 255, 255, 255, 255, 255, 255]], dtype=uint8)
     """
-    array, connectivity = _prepare_image(image, connectivity)
-    cond = _prepare_condition(condition, array.shape)
+    array, connectivity = _prepare_image(image, connectivity, convert)
+    cond = _prepare_condition(condition, array.shape, convert)
     steps = prepare_max_steps(max_steps)
     _check_homotopic(array, connectivity)
     return _core._homotopic_thickening(array, connectivity, cond, steps)
@@ -356,6 +380,8 @@ def homotopic_kernel(
     image: ArrayLike,
     connectivity: int,
     condition: ArrayLike | None = None,
+    *,
+    convert: bool = False,
 ) -> np.ndarray:
     """Lower the destructible points of a grayscale image until none is left.
 
@@ -377,13 +403,18 @@ def homotopic_kernel(
     ----------
     image : array_like
         2D or 3D ``uint8`` array. Any other dtype, ``bool`` included, raises
-        ``TypeError``.
+        ``TypeError``, unless ``convert`` is true.
     connectivity : int
         Connectivity of the **minima**: 4 or 8 in 2D, 6 or 26 in 3D (see the
         module documentation).
     condition : array_like, optional
         ``uint8`` array of the shape of ``image``: a lower bound, as for
         :func:`homotopic_thinning`. ``None`` means 0 everywhere.
+    convert : bool, default False
+        If ``True``, ``image`` and ``condition`` are first converted by
+        :func:`digitopo.interop.as_uint8` (floats in [0, 1] as in
+        scikit-image, ``bool``, integers from 0 to 255). The result stays
+        ``uint8``. With ``False``, as in pink26, only ``uint8`` is accepted.
 
     Returns
     -------
@@ -428,8 +459,8 @@ def homotopic_kernel(
            [ 0,  0,  0,  0,  0,  0,  0],
            [ 0,  0,  0,  0,  0,  0,  0]], dtype=uint8)
     """
-    array, connectivity = _prepare_image(image, connectivity)
-    cond = _prepare_condition(condition, array.shape)
+    array, connectivity = _prepare_image(image, connectivity, convert)
+    cond = _prepare_condition(condition, array.shape, convert)
     _check_homotopic(array, connectivity)
     return _core._homotopic_kernel(array, connectivity, cond)
 
@@ -439,6 +470,8 @@ def lambda_kernel(
     connectivity: int,
     lambda_: int,
     condition: ArrayLike | None = None,
+    *,
+    convert: bool = False,
 ) -> np.ndarray:
     """Remove the minima and the peaks of contrast at most ``lambda_``, then thin.
 
@@ -478,8 +511,8 @@ def lambda_kernel(
     Parameters
     ----------
     image : array_like
-        2D ``uint8`` array. Any other dtype, ``bool`` included, raises
-        ``TypeError``.
+        2D ``uint8`` array (or any dtype accepted by ``convert``). Any other
+        dtype, ``bool`` included, raises ``TypeError``.
     connectivity : int
         Connectivity of the **minima**: only 4 is available (Pink implements
         no other). 8 and 3D images raise ``digitopo.DigitopoError``.
@@ -489,6 +522,13 @@ def lambda_kernel(
     condition : array_like, optional
         ``uint8`` array of the shape of ``image``: only the points above it
         are selected. ``None`` means 0 everywhere.
+    convert : bool, default False
+        If ``True``, ``image`` and ``condition`` are first converted by
+        :func:`digitopo.interop.as_uint8` (floats in [0, 1] as in
+        scikit-image, ``bool``, integers from 0 to 255). ``lambda_`` stays in
+        grey levels of the ``uint8`` image (for floats, ``lambda_ = round(255
+        * contrast)``). The result stays ``uint8``. With ``False``, as in
+        pink26, only ``uint8`` is accepted.
 
     Returns
     -------
@@ -499,8 +539,8 @@ def lambda_kernel(
     Raises
     ------
     TypeError
-        If ``image`` or ``condition`` is not ``uint8``, or ``connectivity``
-        or ``lambda_`` is not an integer (a ``bool`` included for
+        If ``image`` or ``condition`` is not ``uint8`` (without ``convert``),
+        or ``connectivity`` or ``lambda_`` is not an integer (a ``bool`` included for
         ``lambda_``).
     ValueError
         If ``image`` is not 2D or 3D, ``connectivity`` is not 4 or 8,
@@ -547,7 +587,7 @@ def lambda_kernel(
            [ 0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0],
            [ 0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0]], dtype=uint8)
     """
-    array, connectivity = _prepare_image(image, connectivity)
+    array, connectivity = _prepare_image(image, connectivity, convert)
     if isinstance(lambda_, (bool, np.bool_)):
         raise TypeError("lambda_ must be an integer, not a bool")
     try:
@@ -556,6 +596,6 @@ def lambda_kernel(
         raise TypeError(f"lambda_ must be an integer, got {type(lambda_).__name__}") from None
     if not 0 <= contrast <= 255:
         raise ValueError(f"lambda_ must be in [0, 255], got {contrast}")
-    cond = _prepare_condition(condition, array.shape)
+    cond = _prepare_condition(condition, array.shape, convert)
     _check_lambda(array, connectivity)
     return _core._lambda_kernel(array, contrast, cond)

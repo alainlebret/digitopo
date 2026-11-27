@@ -14,12 +14,13 @@ The public API is the one of pink26 (same modules, functions, parameters and cod
 | `digitopo.distance` | `distance_map`: squared Euclidean, 5-7 chamfer, d4, d8, d6, d18, d26 |
 | `digitopo.io` | `read`, `write`: Pink's PGM format (2D and 3D; `uint8`, `int32`, `float32`, `float64`), the bytes of pink26 |
 | `digitopo.skeleton` | `ultimate_skeleton`, `curvilinear_skeleton` (with `priority` and `inhibit`), `parallel_skeleton` (critical kernels: ultimate, curvilinear, surface; symmetric or not), `zhang_wang_thinning`, `guo_hall_thinning` (classic 2D parallel thinnings, for comparison) |
-| `digitopo.watershed` | `topological_watershed`, `watershed_lines` |
+| `digitopo.watershed` | `topological_watershed`, `watershed_lines`, `watershed_labels` (labelled basins, as `skimage.segmentation.watershed`; no equivalent in pink26) |
 | `digitopo.grayscale` | `homotopic_thinning`, `homotopic_thickening`, `homotopic_kernel`, `lambda_kernel` |
 | `digitopo.evaluation` | `topology_errors`, `cl_dice` (no equivalent in pink26) |
 | `digitopo.measure` | `branches`: branches of a skeleton, their kinds and physical lengths (no equivalent in pink26) |
+| `digitopo.interop` | `connectivity`, `skimage_connectivity`, `as_uint8`: the conventions of scikit-image (no equivalent in pink26) |
 
-The connectivity of the object is mandatory: 4 or 8 in 2D, 6 or 26 in 3D (8 or 80 in 4D for `simple_points`); the background uses the complementary one. 18 is refused.
+The connectivity of the object is mandatory: 4 or 8 in 2D, 6 or 26 in 3D (8 or 80 in 4D for `simple_points`); the background uses the complementary one. 18 is refused. `digitopo.connectivity(ndim, c)` converts a connectivity of scikit-image (1 to `ndim`). The grey-level functions take `uint8` images, or, with `convert=True`, the float images of scikit-image.
 
 ```python
 import numpy as np

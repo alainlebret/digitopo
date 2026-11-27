@@ -504,6 +504,9 @@ fn call_everything(m: &Messy) {
     if let Ok(r) = watershed::watershed_lines(grey, &m.markers, s, m.connectivity) {
         len_ok(r.len(), ng, "watershed_lines");
     }
+    if let Ok(r) = watershed::watershed_basins(grey, &m.markers, s, m.connectivity) {
+        len_ok(r.len(), ng, "watershed_basins");
+    }
     if let Ok(r) = grayscale::homotopic_thinning(grey, s, m.connectivity, condition, grey_steps) {
         len_ok(r.len(), ng, "homotopic_thinning");
     }
@@ -997,6 +1000,22 @@ proptest! {
         prop_assert_eq!(lines.len(), img.len());
         for i in 0..img.len() {
             prop_assert!(!(lines[i] && markers[i]), "watershed line on marker {}", i);
+        }
+        // Basins: every marker in a basin, basins numbered 1..=count, and the
+        // lines of watershed_lines when no point outside the markers is at 0.
+        let basins = watershed::watershed_basins(img, &markers, s, connectivity).unwrap();
+        prop_assert_eq!(basins.len(), img.len());
+        let count = basins.iter().copied().max().unwrap_or(0);
+        let mut seen = vec![false; count as usize + 1];
+        for i in 0..img.len() {
+            prop_assert!(!markers[i] || basins[i] > 0, "marker {} outside the basins", i);
+            seen[basins[i] as usize] = true;
+        }
+        prop_assert!(seen[1..].iter().all(|&b| b), "basins not numbered 1..={}", count);
+        if (0..img.len()).all(|i| markers[i] || img[i] > 0) {
+            for i in 0..img.len() {
+                prop_assert_eq!(basins[i] == 0, lines[i], "basins and lines differ at {}", i);
+            }
         }
     }
 }
