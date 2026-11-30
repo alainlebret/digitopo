@@ -251,8 +251,8 @@ fn parse_decimal(body: &[u8]) -> Option<f64> {
 /// of the host, so the rules are those of its libc:
 /// * macOS: anything up to the first ')', which must end the word; the
 ///   payload is read like nan(3): "0x" then hexadecimal digits, "0" then
-///   octal digits, or decimal digits (anything else, or a value above 64
-///   bits, gives 0);
+///   octal digits, or decimal digits (anything else gives 0; a value above
+///   64 bits wraps modulo 2^64, as the libc's accumulation does);
 /// * glibc: letters, digits and '_' up to ')'; the payload is read by
 ///   strtoull in base 0 (a value above 64 bits gives 2^64 - 1, anything
 ///   that is not a whole number gives 0).
@@ -268,7 +268,7 @@ fn parse_nan(rest: &[u8]) -> Option<f64> {
                 [b'0', rest @ ..] => (rest, 8),
                 _ => (inner, 10),
             };
-            whole_number(digits, radix).unwrap_or(Some(0)).unwrap_or(0)
+            wrapping_number(digits, radix).unwrap_or(0)
         }
         #[cfg(not(target_os = "macos"))]
         [b'(', inner @ .., b')']
@@ -298,6 +298,7 @@ fn parse_nan(rest: &[u8]) -> Option<f64> {
 
 /// The value of `digits` in base `radix`: `Some(Some(v))`, `Some(None)` if
 /// a digit is invalid, `None` if the value does not fit in 64 bits.
+#[cfg(not(target_os = "macos"))]
 fn whole_number(digits: &[u8], radix: u32) -> Option<Option<u64>> {
     if !digits.iter().all(|&c| (c as char).is_digit(radix)) {
         return Some(None);
@@ -308,6 +309,20 @@ fn whole_number(digits: &[u8], radix: u32) -> Option<Option<u64>> {
         value = value.checked_mul(radix as u64)?.checked_add(d)?;
     }
     Some(Some(value))
+}
+
+/// The value of `digits` in base `radix` modulo 2^64, `None` if a digit is
+/// invalid (the payload rule of macOS's nan(3)).
+#[cfg(target_os = "macos")]
+fn wrapping_number(digits: &[u8], radix: u32) -> Option<u64> {
+    digits.iter().try_fold(0u64, |value, &c| {
+        let d = (c as char).to_digit(radix)?;
+        Some(
+            value
+                .wrapping_mul(u64::from(radix))
+                .wrapping_add(u64::from(d)),
+        )
+    })
 }
 
 /// After "0x": `hexdigits [. hexdigits] [p [+-] digits]`, at least one

@@ -6,6 +6,14 @@ numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Python 3.11 or later is required (Python 3.10 is no longer maintained). The abi3 wheels target Python 3.11; the tests run on Python 3.11 and 3.14.
+- `watershed.watershed_labels` runs in the core: the contacts between labels, the label of each basin and the joining of the lines of one label (same results). On a 8000 x 8000 cell image: 8.3 s instead of 48.8 s, and 34 instead of 75 bytes per point.
+- The component tree of the watersheds stores its indices in `u32` and uses union by rank: about twice as fast on noisy images (427 instead of 899 ns per point at 4000 x 4000) and half the memory (same results).
+- `distance.distance_map` keeps the squared distances in `u32`: 11 instead of 23 bytes per point (same results).
+- The size of an image is checked before it is converted, so an image too large for the core is refused before it is copied.
+
 ### Added (conventions of scikit-image)
 
 - `digitopo.interop`: `connectivity(ndim, c)` and `skimage_connectivity(ndim, n)` convert between the connectivity of scikit-image (1 to `ndim`) and the number of neighbours; `as_uint8` converts a float image in [0, 1] (as `skimage.util.img_as_ubyte`), a `bool` or an integer image, and refuses what it would clip. `digitopo.connectivity` and `digitopo.skimage_connectivity` are also at the top level.
@@ -18,6 +26,14 @@ numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `skeleton::curvilinear_skeleton` (Rust API): a priority outside pink26's safe range overflowed the int32 keys; such priorities are now replaced by their dense rank, as pink26 and the Python package do (results unchanged from Python).
 - `error::check_image`: an axis close to `usize::MAX` overflowed in the size check.
 - `cube::Cube::is_simple_for`: a 2D configuration with bits above the 8 neighbours indexed outside the table.
+- `measure.branches`: a hole surrounded by junction points only (a one-pixel hole in a noisy skeleton) was lost, so the branches had fewer cycles than the skeleton. Each such hole now gives an INTERNAL loop on its junction, and the branch graph has one independent cycle per hole (per tunnel in 3D). A component made of junction points only and without hole (a block, or the surface left round a cavity) gives no branch, as before, but a `UserWarning` now says so (`Branches::bare_junctions` in Rust).
+- Zero-size arrays were accepted by the `topology` functions, `point_classes_3d`, `ultimate_skeleton`, `curvilinear_skeleton`, `parallel_skeleton` and `topological_watershed` (and `cl_dice` of two empty images gave 1.0): they now raise `ValueError: shape[k] = 0 must be positive`, as pink26 does.
+- `parallel_skeleton`: `max_steps` is checked to fit in int32 (a huge negative value ran until stability, a huge positive one raised `OverflowError`), as for the other thinnings.
+- The extension copies every input array (C order) before releasing the GIL. Another Python thread could change an array during a call (a data race), and the private `_core` functions read a Fortran-ordered array in memory order.
+- `watershed_labels`: an internal invariant used `assert`, removed by `python -O`; it raises `RuntimeError`.
+- `Error::TooLarge` reports the number of points of the framed image, the one compared with the limit (the message gave the unframed count).
+- `io.read` on macOS: a NaN payload above 64 bits wraps modulo 2^64, as macOS's strtod does (it gave 0).
+- `curvilinear_skeleton` with the default priority (the squared distance): for an object of inradius above about 14 650 points, `priority * 10` (`* 30` in 3D) overflowed the int32 key and silently changed the order of the thinning. As for a given priority, values outside pink26's safe range are now replaced by their dense rank, which keeps the order (results unchanged below that size).
 
 ### Added
 

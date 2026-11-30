@@ -4,13 +4,13 @@
 
 - `.github/workflows/ci.yml` (every push to `main` and every pull request):
   - Rust: `cargo fmt --check`, `cargo clippy` with and without the `python` feature (warnings are errors, except `needless_range_loop`), `cargo test --release` on Linux, macOS and Windows, and the exhaustive 3D tests on Linux;
-  - Python 3.10 and 3.13 on Linux, macOS arm64, macOS x86_64 and Windows: build, test suite, doctests (the pink26 oracle tests are skipped);
+  - Python 3.11 and 3.14 on Linux, macOS arm64, macOS x86_64 and Windows: build, test suite, doctests (the pink26 oracle tests are skipped);
   - oracle: pink26 is built from `alainlebret/pink26`, then the whole suite runs, the point-by-point comparisons included, on Linux and macOS. It is the only place where the Linux (glibc) parsing rules of `digitopo.io` are compared with pink26.
   - fuzz: on Linux with the nightly toolchain, each cargo-fuzz target of `fuzz/` (`read_pink`, `write_read_pink`, `binary_operators`, `grey_operators`, see `fuzz/README.md`) runs for 60 s; the crash inputs are uploaded as an artifact of the run when a target fails.
   - verify: on Linux, `cargo fmt --check`, `cargo clippy` and `cargo test --release` in `verify/` (see `verify/README.md`), which compares digitopo's topology primitives with Pink's C functions from pink26 (`mctopo.c`, `mctopo3d.c`) on all 2^26 configurations in 3D, all 2^8 in 2D, and grey-level neighbourhoods (about a minute).
 - `.github/workflows/wheels.yml` (a tag `v*`, or by hand from the Actions tab):
-  - one abi3 wheel per platform (any Python >= 3.10): manylinux and musllinux on x86_64 and aarch64, macOS x86_64 and arm64, Windows x64, and the source distribution;
-  - each wheel is installed (never built from source) and tested on its platform with Python 3.10 and 3.13;
+  - one abi3 wheel per platform (any Python >= 3.11): manylinux and musllinux on x86_64 and aarch64, macOS x86_64 and arm64, Windows x64, and the source distribution;
+  - each wheel is installed (never built from source) and tested on its platform with Python 3.11 and 3.14;
   - on a tag, everything is published to PyPI.
 
 ## To switch them on

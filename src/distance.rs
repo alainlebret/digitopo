@@ -103,18 +103,16 @@ pub fn distance_map(image: &[bool], shape: &[usize], kind: DistanceKind) -> Resu
         )));
     }
     let padded = Padded::new(image, shape);
-    let fits = |v: &i64| *v <= i32::MAX as i64;
-    let values: Vec<i64> = match kind {
-        DistanceKind::SquaredEuclidean => padded.crop(&squared_distance_padded_i64(&padded)),
-        _ => padded
-            .crop(&path_distance_padded(&padded, &kind.steps()))
-            .into_iter()
-            .map(i64::from)
-            .collect(),
+    // Distances in u32 (4 bytes per point): a value above i32::MAX, or the
+    // saturated u32::MAX, does not fit in pink26's int32.
+    let values: Vec<u32> = match kind {
+        DistanceKind::SquaredEuclidean => padded.crop(&squared_distance_padded_u32(&padded)?),
+        _ => padded.crop(&path_distance_padded(&padded, &kind.steps())),
     };
-    if !values.iter().all(fits) {
+    if values.iter().any(|&v| v > i32::MAX as u32) {
         return Err(Error::Overflow("a distance does not fit in int32".into()));
     }
+    // Same size and alignment: the allocation is reused.
     Ok(values.into_iter().map(|v| v as i32).collect())
 }
 
@@ -167,40 +165,89 @@ fn path_distance_padded(padded: &Padded, steps: &[(Direction, u32)]) -> Vec<u32>
 pub fn squared_distance(image: &[bool], shape: &[usize]) -> Result<Vec<i64>> {
     check_image(image.len(), shape, 2..=3, "2D or 3D")?;
     let padded = Padded::new(image, shape);
-    Ok(padded.crop(&squared_distance_padded_i64(&padded)))
+    Ok(padded.crop(&squared_distance_padded_typed::<i64>(&padded)?))
 }
 
-/// Squared distance on the padded grid (0 on the padding), in `i32`.
-pub(crate) fn squared_distance_padded(padded: &Padded) -> Vec<i32> {
-    squared_distance_padded_i64(padded)
+/// Squared distance on the padded grid (0 on the padding), in `i32`,
+/// saturated at `i32::MAX` (the default priority of the skeletons).
+pub(crate) fn squared_distance_padded(padded: &Padded) -> Result<Vec<i32>> {
+    Ok(squared_distance_padded_u32(padded)?
         .into_iter()
-        .map(|v| v as i32)
-        .collect()
+        .map(|v| v.min(i32::MAX as u32) as i32)
+        .collect())
+}
+
+/// Squared distance on the padded grid (0 on the padding), in `u32`
+/// saturated at `u32::MAX`: 4 bytes per point instead of 8.
+fn squared_distance_padded_u32(padded: &Padded) -> Result<Vec<u32>> {
+    squared_distance_padded_typed::<u32>(padded)
+}
+
+/// Storage of the squared distances: the computation is in `i64`, the
+/// values are kept in `Self`.
+trait Squared: Copy + Default + Send + Sync {
+    /// The stored value of a squared distance (saturated if it does not fit).
+    fn store(value: i64) -> Self;
+    fn load(self) -> i64;
+}
+
+impl Squared for i64 {
+    #[inline]
+    fn store(value: i64) -> Self {
+        value
+    }
+    #[inline]
+    fn load(self) -> i64 {
+        self
+    }
+}
+
+impl Squared for u32 {
+    #[inline]
+    fn store(value: i64) -> Self {
+        u32::try_from(value).unwrap_or(u32::MAX)
+    }
+    #[inline]
+    fn load(self) -> i64 {
+        i64::from(self)
+    }
 }
 
 /// Squared distance on the padded grid (0 on the padding).
-fn squared_distance_padded_i64(padded: &Padded) -> Vec<i64> {
+///
+/// An axis is at most 2^31 points long, so that `(x - i)^2 + f(i)` fits in
+/// `i64` in the lower envelope (`f` is at most `u32::MAX`, or the squared
+/// half length of a row for `i64`).
+fn squared_distance_padded_typed<T: Squared>(padded: &Padded) -> Result<Vec<T>> {
+    if padded.shape.iter().any(|&n| n > 1 << 31) {
+        return Err(Error::Overflow(
+            "an axis longer than 2^31 points: the squared distances do not fit in i64".into(),
+        ));
+    }
     let dim = padded.shape.len();
     let last = padded.shape[dim - 1];
     // Last axis: two sweeps give the distance along the row. Every row of the
     // padded image starts and ends with background, so the values are finite.
-    let mut values: Vec<i64> = vec![0; padded.data.len()];
+    let mut values: Vec<T> = vec![T::default(); padded.data.len()];
     values
         .par_chunks_mut(last)
         .zip(padded.data.par_chunks(last))
-        .for_each(|(row, object)| {
-            let mut d = 0i64;
-            for (v, &o) in row.iter_mut().zip(object) {
-                d = if o { d + 1 } else { 0 };
-                *v = d;
-            }
-            let mut d = 0i64;
-            for (v, &o) in row.iter_mut().zip(object).rev() {
-                d = if o { d + 1 } else { 0 };
-                *v = (*v).min(d);
-                *v *= *v;
-            }
-        });
+        .for_each_init(
+            || vec![0i64; last],
+            |forward, (row, object)| {
+                let mut d = 0i64;
+                for (v, &o) in forward.iter_mut().zip(object) {
+                    d = if o { d + 1 } else { 0 };
+                    *v = d;
+                }
+                let mut d = 0i64;
+                for ((v, &f), &o) in row.iter_mut().zip(forward.iter()).zip(object).rev() {
+                    d = if o { d + 1 } else { 0 };
+                    let m = f.min(d);
+                    *v = T::store(m * m);
+                }
+            },
+        );
     // Other axes: lower envelope of the parabolas (x - i)^2 + f(i).
     for axis in (0..dim - 1).rev() {
         let n = padded.shape[axis];
@@ -225,31 +272,35 @@ fn squared_distance_padded_i64(padded: &Padded) -> Vec<i64> {
                     // SAFETY: the lines of one axis are disjoint sets of indices.
                     unsafe {
                         for k in 0..n {
-                            f[k] = *shared.get(start + k * stride);
+                            f[k] = shared.get(start + k * stride).load();
                         }
                         envelope(f, out, s, t);
                         for k in 0..n {
-                            *shared.get(start + k * stride) = out[k];
+                            *shared.get(start + k * stride) = T::store(out[k]);
                         }
                     }
                 }
             },
         );
     }
-    values
+    Ok(values)
 }
 
 /// Raw pointer to the values, shared by the threads that write disjoint lines.
 #[derive(Clone, Copy)]
-struct SharedValues(*mut i64);
-unsafe impl Send for SharedValues {}
-unsafe impl Sync for SharedValues {}
+struct SharedValues<T>(*mut T);
+// SAFETY: the pointer is only used through `get`, whose callers write
+// disjoint indices from different threads (one line of the axis each), and
+// the vector it points to outlives the parallel loop that uses it.
+unsafe impl<T: Send> Send for SharedValues<T> {}
+// SAFETY: as above; no index is accessed by two threads.
+unsafe impl<T: Send> Sync for SharedValues<T> {}
 
-impl SharedValues {
+impl<T> SharedValues<T> {
     /// # Safety
     /// `i` must be in bounds and written by one thread only.
     #[allow(clippy::mut_from_ref)]
-    unsafe fn get(&self, i: usize) -> &mut i64 {
+    unsafe fn get(&self, i: usize) -> &mut T {
         unsafe { &mut *self.0.add(i) }
     }
 }

@@ -25,7 +25,9 @@ pub enum Error {
         expected: usize,
         found: usize,
     },
-    /// The image has more points than the indices of the operator can address.
+    /// The image, with its frame of 2 points on every side, has more points
+    /// than the indices of the operators can address. `points` counts the
+    /// framed image (`usize::MAX` when that count overflows).
     TooLarge { points: usize, limit: usize },
     /// Another argument is out of its domain.
     Argument(String),
@@ -61,7 +63,8 @@ impl fmt::Display for Error {
             Error::TooLarge { points, limit } => {
                 write!(
                     f,
-                    "image has {points} points, at most {limit} are supported"
+                    "image has {points} points with its frame of 2 points on every side, \
+                     at most {limit} are supported"
                 )
             }
             Error::Argument(message) | Error::NotProvided(message) | Error::Overflow(message) => {
@@ -91,14 +94,8 @@ pub(crate) fn check_image(
             found: shape.len(),
         });
     }
-    let points = shape
-        .iter()
-        .try_fold(1usize, |acc, &n| acc.checked_mul(n))
-        .ok_or(Error::TooLarge {
-            points: usize::MAX,
-            limit: MAX_POINTS,
-        })?;
-    // The frame of up to 2 points on every side must fit too.
+    // The frame of up to 2 points on every side must fit too: the limit
+    // applies to the framed image, and so does the reported count.
     let framed = shape
         .iter()
         .try_fold(1usize, |acc, &n| {
@@ -107,10 +104,12 @@ pub(crate) fn check_image(
         .unwrap_or(usize::MAX);
     if framed > MAX_POINTS {
         return Err(Error::TooLarge {
-            points,
+            points: framed,
             limit: MAX_POINTS,
         });
     }
+    // The framed count fits, so the plain count cannot overflow.
+    let points: usize = shape.iter().product();
     if len != points {
         return Err(Error::Shape {
             name: "image",

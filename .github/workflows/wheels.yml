@@ -1,5 +1,5 @@
 # Wheels for Linux, macOS and Windows, and the source distribution.
-# One abi3 wheel per platform serves every Python >= 3.10. Each wheel is
+# One abi3 wheel per platform serves every Python >= 3.11. Each wheel is
 # installed and tested on its platform. A tag v* publishes to PyPI
 # (trusted publishing: see docs/RELEASING.md).
 name: Wheels
@@ -95,7 +95,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, ubuntu-24.04-arm, macos-13, macos-14, windows-latest]
-        python: ["3.10", "3.13"]
+        python: ["3.11", "3.14"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

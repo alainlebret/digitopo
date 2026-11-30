@@ -34,7 +34,7 @@ Version 0.0.1. The status of each part of the API is given in
 
 ## Installation
 
-digitopo needs Python 3.10 or later and NumPy 1.24 or later.
+digitopo needs Python 3.11 or later and NumPy 1.24 or later.
 
 Once digitopo is published on PyPI, install it with:
 

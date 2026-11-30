@@ -124,3 +124,56 @@ def test_prune_keeps_topology_and_removes_only_terminal_points(seed, shape, conn
 def test_prune_arguments():
     with pytest.raises(ValueError):
         prune(np.zeros((4, 4), dtype=bool), 8, min_length=-1)
+
+
+def test_hole_surrounded_by_junction_points_is_a_loop():
+    a = np.zeros((11, 11), dtype=bool)
+    for p in [(4, 5), (6, 5), (5, 4), (5, 6)]:
+        a[p] = True
+    a[1:4, 5] = a[7:10, 5] = a[5, 1:4] = a[5, 7:10] = True
+    for thin in (True, False):
+        b = branches(a, 8, thin=thin)
+        assert b.count(BranchKind.TERMINAL) == 4
+        assert b.count(BranchKind.INTERNAL) == 1
+        loop = b.paths[list(b.kind).index(BranchKind.INTERNAL)]
+        assert len(loop) == 4
+        assert b.length[list(b.kind).index(BranchKind.INTERNAL)] == pytest.approx(4 * np.sqrt(2))
+
+
+@pytest.mark.parametrize("seed", range(20))
+@pytest.mark.parametrize(("shape", "connectivity"), [((40, 40), 8), ((40, 40), 4), ((14, 14, 14), 26)])
+def test_branch_graph_has_one_cycle_per_hole(seed, shape, connectivity):
+    """Cycles of the branch graph (branches - nodes + components) = holes (tunnels in 3D)."""
+    import scipy.ndimage as ndi
+
+    rng = np.random.default_rng(seed)
+    image = ndi.gaussian_filter(rng.random(shape), 2 if len(shape) == 2 else 1.2) > 0.5
+    if len(shape) == 3 and topology.topology(image, connectivity).cavities:
+        pytest.skip("a cavity leaves a surface, not a curvilinear skeleton")
+    b = branches(skeleton.curvilinear_skeleton(image, connectivity), connectivity)
+    junctions, groups = ndi.label(
+        b.labels == -1, ndi.generate_binary_structure(len(shape), 1 if connectivity in (4, 6) else len(shape))
+    )
+    nodes = set()
+    for path, kind in zip(b.paths, b.kind):
+        if kind == BranchKind.CYCLE:
+            nodes.add(("cycle", tuple(path[0])))
+            continue
+        for q in (path[0], path[-1]):
+            group = junctions[tuple(q)]
+            nodes.add(("junction", group) if group else ("end", tuple(q)))
+    edges = sum(1 for path in b.paths if len(path) > 1)
+    structure = ndi.generate_binary_structure(len(shape), 1 if connectivity in (4, 6) else len(shape))
+    components = ndi.label(b.skeleton, structure)[1]
+    assert edges - len(nodes) + components == topology.topology(b.skeleton, connectivity).holes
+
+
+def test_component_of_junction_points_only_warns():
+    z, y, x = np.mgrid[:13, :13, :13]
+    r2 = (z - 6) ** 2 + (y - 6) ** 2 + (x - 6) ** 2
+    hollow = (r2 >= 9) & (r2 <= 30)
+    surface = skeleton.curvilinear_skeleton(hollow, 26)
+    with pytest.warns(UserWarning, match="no branch"):
+        b = branches(surface, 26)
+    assert len(b) == 0
+    assert (b.labels[surface] == -1).all()

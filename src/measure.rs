@@ -13,7 +13,16 @@
 //! kind is TERMINAL (an end point and a junction), INTERNAL (two
 //! junctions, possibly the same one: a loop on a junction), ISOLATED (two
 //! end points, or a single point) or CYCLE (a closed curve with no end
-//! point and no junction). Its length is the sum of the Euclidean distances
+//! point and no junction).
+//!
+//! A hole may be surrounded by junction points only (a one-pixel hole in a
+//! noisy skeleton). Each such hole gives an INTERNAL branch from the
+//! junction to itself: the closed path round the hole, through the points
+//! of the junction ([`Graph::junction_loops`]). The branches then keep the
+//! cycles of the skeleton: as many independent loops as holes (tunnels in
+//! 3D). A component made of junction points only and without hole (a 2 x 2
+//! block, or the surface left round a cavity) has no branch; it is counted
+//! in [`Branches::bare_junctions`]. Its length is the sum of the Euclidean distances
 //! between the centres of its successive points, in the units of `spacing`.
 //!
 //! Data structures:
@@ -56,6 +65,9 @@ pub struct Branches {
     pub lengths: Vec<f64>,
     /// 0 outside the skeleton, k on the points of branch k - 1, -1 on the junctions.
     pub labels: Vec<i32>,
+    /// Number of components of the skeleton made of junction points only and
+    /// without any branch (not a thin curve: a block or a surface).
+    pub bare_junctions: u32,
 }
 
 impl Branches {
@@ -149,6 +161,206 @@ impl Graph {
         };
         graph.label_junctions();
         graph
+    }
+
+    /// The loops of the junctions round the holes they surround, as closed
+    /// paths (each point once) with their lengths, and the number of
+    /// components made of junction points only that give no branch.
+    ///
+    /// The links between the points of one junction form a small graph. Its
+    /// independent cycles are the holes of the junction (as an image, under
+    /// the same adjacency) and the unit squares of points it contains (a
+    /// 2 x 2 block is a cycle of the m-adjacency round no hole). The holes
+    /// are counted by [`crate::euler::topology`]; the loops are the
+    /// fundamental cycles of a spanning tree that are independent, over
+    /// GF(2), of the unit squares and of the loops already kept.
+    fn junction_loops(&self) -> (Vec<(Vec<usize>, f64)>, u32) {
+        let groups = self
+            .junction_ids
+            .iter()
+            .map(|&g| g as usize + 1)
+            .max()
+            .unwrap_or(0);
+        let mut members: Vec<Vec<usize>> = vec![Vec::new(); groups];
+        for (i, &g) in self.junction_ids.iter().enumerate() {
+            members[g as usize].push(self.junction_points[i]);
+        }
+        let (mut loops, mut bare) = (Vec::new(), 0);
+        for points in &members {
+            let found = self.group_loops(points);
+            let attached = points
+                .iter()
+                .any(|&x| self.neighbours(x).any(|(y, _)| self.degree(y) < 3));
+            if found.is_empty() && !attached {
+                bare += 1;
+            }
+            loops.extend(found);
+        }
+        (loops, bare)
+    }
+
+    /// Number of holes of a set of points (tunnels in 3D), as an image.
+    fn holes(&self, points: &[usize]) -> usize {
+        let dim = self.padded.dim;
+        let axes = |x: usize| {
+            let [p, r, c] = self.padded.coordinates(x);
+            if dim == 2 { vec![r, c] } else { vec![p, r, c] }
+        };
+        let coordinates: Vec<Vec<usize>> = points.iter().map(|&x| axes(x)).collect();
+        let low: Vec<usize> = (0..dim)
+            .map(|a| coordinates.iter().map(|c| c[a]).min().unwrap_or(0))
+            .collect();
+        let shape: Vec<usize> = (0..dim)
+            .map(|a| coordinates.iter().map(|c| c[a]).max().unwrap_or(0) - low[a] + 1)
+            .collect();
+        let mut image = vec![false; shape.iter().product()];
+        for c in &coordinates {
+            let index = (0..dim).fold(0, |i, a| i * shape[a] + c[a] - low[a]);
+            image[index] = true;
+        }
+        let adjacency = if self.offsets.len() == 2 * dim {
+            Adjacency::Small
+        } else {
+            Adjacency::Large
+        };
+        crate::euler::topology(&image, &shape, adjacency)
+            .map(|(_, holes, _, _)| holes.max(0) as usize)
+            .unwrap_or(0)
+    }
+
+    /// The loops of one junction (see [`Graph::junction_loops`]).
+    fn group_loops(&self, points: &[usize]) -> Vec<(Vec<usize>, f64)> {
+        use std::collections::HashMap;
+        let index: HashMap<usize, usize> =
+            points.iter().enumerate().map(|(i, &x)| (x, i)).collect();
+        // Links between two points of the junction, each once.
+        let mut edges: Vec<(usize, usize, f64)> = Vec::new();
+        let mut edge_of: HashMap<(usize, usize), usize> = HashMap::new();
+        for (i, &x) in points.iter().enumerate() {
+            for (y, d) in self.neighbours(x) {
+                if let Some(&j) = index.get(&y) {
+                    if i < j {
+                        edge_of.insert((i, j), edges.len());
+                        edges.push((i, j, self.lengths[d]));
+                    }
+                }
+            }
+        }
+        // A tree has no cycle; otherwise count the holes.
+        if edges.len() < points.len() {
+            return Vec::new();
+        }
+        let target = self.holes(points);
+        if target == 0 {
+            return Vec::new();
+        }
+        // Spanning tree (breadth first): parent, edge to the parent, depth.
+        let n = points.len();
+        let mut adjacent: Vec<Vec<(usize, usize)>> = vec![Vec::new(); n];
+        for (e, &(i, j, _)) in edges.iter().enumerate() {
+            adjacent[i].push((j, e));
+            adjacent[j].push((i, e));
+        }
+        let (mut parent, mut up, mut depth) =
+            (vec![usize::MAX; n], vec![usize::MAX; n], vec![0; n]);
+        let mut in_tree = vec![false; edges.len()];
+        let mut queue = std::collections::VecDeque::from([0]);
+        parent[0] = 0;
+        while let Some(i) = queue.pop_front() {
+            for &(j, e) in &adjacent[i] {
+                if parent[j] == usize::MAX {
+                    (parent[j], up[j], depth[j]) = (i, e, depth[i] + 1);
+                    in_tree[e] = true;
+                    queue.push_back(j);
+                }
+            }
+        }
+        // Cycles as sets of edges (bit vectors), reduced over GF(2).
+        let words = edges.len().div_ceil(64);
+        let mut basis: Vec<(usize, Vec<u64>)> = Vec::new(); // (pivot bit, vector)
+        let reduce = |basis: &[(usize, Vec<u64>)], mut v: Vec<u64>| {
+            for (pivot, b) in basis {
+                if v[pivot / 64] >> (pivot % 64) & 1 == 1 {
+                    v.iter_mut().zip(b).for_each(|(a, b)| *a ^= b);
+                }
+            }
+            v
+        };
+        let insert = |basis: &mut Vec<(usize, Vec<u64>)>, v: Vec<u64>| -> bool {
+            let v = reduce(basis, v);
+            let Some(pivot) = (0..edges.len()).find(|&e| v[e / 64] >> (e % 64) & 1 == 1) else {
+                return false;
+            };
+            // Keep the basis reduced on the new pivot.
+            for (_, b) in basis.iter_mut() {
+                if b[pivot / 64] >> (pivot % 64) & 1 == 1 {
+                    b.iter_mut().zip(&v).for_each(|(a, c)| *a ^= c);
+                }
+            }
+            basis.push((pivot, v));
+            true
+        };
+        let bit = |v: &mut Vec<u64>, e: usize| v[e / 64] ^= 1 << (e % 64);
+        // Unit squares: four points of the junction on a square of side 1,
+        // linked along its sides.
+        let face: Vec<isize> = (0..self.offsets.len())
+            .filter(|&d| self.between[d].is_empty() && self.offsets[d] > 0)
+            .map(|d| self.offsets[d])
+            .collect();
+        let link = |a: usize, b: usize| edge_of.get(&(a.min(b), a.max(b))).copied();
+        for (i, &x) in points.iter().enumerate() {
+            for (k, &u) in face.iter().enumerate() {
+                for &v in &face[k + 1..] {
+                    let corners = [x as isize + u, x as isize + v, x as isize + u + v]
+                        .map(|y| index.get(&(y as usize)).copied());
+                    let [Some(a), Some(b), Some(c)] = corners else {
+                        continue;
+                    };
+                    if let (Some(e1), Some(e2), Some(e3), Some(e4)) =
+                        (link(i, a), link(i, b), link(a, c), link(b, c))
+                    {
+                        let mut cycle = vec![0u64; words];
+                        for e in [e1, e2, e3, e4] {
+                            bit(&mut cycle, e);
+                        }
+                        insert(&mut basis, cycle);
+                    }
+                }
+            }
+        }
+        // Fundamental cycles of the links outside the tree.
+        let mut loops = Vec::new();
+        for (e, &(i, j, length)) in edges.iter().enumerate() {
+            if in_tree[e] || loops.len() == target {
+                continue;
+            }
+            // Paths from i and from j up to their lowest common ancestor.
+            let (mut a, mut b) = (i, j);
+            let (mut from_i, mut from_j) = (vec![a], vec![b]);
+            let mut cycle = vec![0u64; words];
+            bit(&mut cycle, e);
+            let mut total = length;
+            while a != b {
+                if depth[a] >= depth[b] {
+                    bit(&mut cycle, up[a]);
+                    total += edges[up[a]].2;
+                    a = parent[a];
+                    from_i.push(a);
+                } else {
+                    bit(&mut cycle, up[b]);
+                    total += edges[up[b]].2;
+                    b = parent[b];
+                    from_j.push(b);
+                }
+            }
+            if insert(&mut basis, cycle) {
+                // i ... ancestor ... j, each point once; j is linked to i.
+                from_j.pop();
+                from_i.extend(from_j.into_iter().rev());
+                loops.push((from_i.into_iter().map(|k| points[k]).collect(), total));
+            }
+        }
+        loops
     }
 
     #[inline]
@@ -306,6 +518,11 @@ pub fn branches(
             found.push((path, length, kind_of(g.degree(n), g.degree(last))));
         }
     }
+    // Loops round the holes surrounded by junction points only.
+    let (loops, bare_junctions) = g.junction_loops();
+    for (path, length) in loops {
+        found.push((path, length, BranchKind::Internal));
+    }
     // Closed curves: chains of degree-2 points that no node reached.
     for &start in &points {
         if g.degree(start) == 2 && g.state[start] & VISITED == 0 {
@@ -321,6 +538,7 @@ pub fn branches(
     let mut result = Branches {
         labels: vec![0; skeleton.len()],
         offsets: vec![0],
+        bare_junctions,
         ..Default::default()
     };
     for &x in &g.junction_points {
@@ -460,6 +678,41 @@ mod tests {
         let b = branches(&plus, &[5, 5], Adjacency::Small, &[1.0, 1.0]).unwrap();
         assert_eq!(b.len(), 4);
         assert!(b.kinds.iter().all(|&k| k == BranchKind::Terminal));
+    }
+
+    #[test]
+    fn a_hole_surrounded_by_junction_points_is_a_loop() {
+        // A diamond of four junction points round a background pixel, with
+        // four arms: the hole gives one INTERNAL loop of length 4 sqrt(2).
+        let mut points = vec![(4, 5), (6, 5), (5, 4), (5, 6)];
+        for k in 1..=3 {
+            points.extend([(k, 5), (6 + k, 5), (5, k), (5, 6 + k)]);
+        }
+        let b = branches(
+            &image(11, 11, &points),
+            &[11, 11],
+            Adjacency::Large,
+            &[1.0, 1.0],
+        )
+        .unwrap();
+        let loops: Vec<usize> = (0..b.len())
+            .filter(|&k| b.kinds[k] == BranchKind::Internal)
+            .collect();
+        assert_eq!(b.len(), 5);
+        assert_eq!(loops.len(), 1);
+        assert_eq!(b.path(loops[0]).len(), 4);
+        assert!((b.lengths[loops[0]] - 4.0 * 2f64.sqrt()).abs() < 1e-12);
+        assert_eq!(b.bare_junctions, 0);
+    }
+
+    #[test]
+    fn a_block_of_junction_points_without_hole_has_no_branch() {
+        // A 2 x 2 x 2 cube with 6-adjacency: every point has three
+        // neighbours, the unit squares are cycles round no hole.
+        let skeleton = vec![true; 8];
+        let b = branches(&skeleton, &[2, 2, 2], Adjacency::Small, &[1.0; 3]).unwrap();
+        assert_eq!((b.len(), b.bare_junctions), (0, 1));
+        assert!(b.labels.iter().all(|&l| l == -1));
     }
 
     #[test]

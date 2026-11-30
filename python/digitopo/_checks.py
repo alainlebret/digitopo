@@ -19,11 +19,25 @@ _INT32_MIN = int(np.iinfo(np.int32).min)
 _INT32_MAX = int(np.iinfo(np.int32).max)
 
 
+# Largest number of points of an image with its frame of 2 points on every
+# side (the core stores point indices in uint32): MAX_POINTS of the crate.
+_MAX_POINTS = 2**32 - 2
+
+
 def check_extent(array: np.ndarray) -> None:
-    """Refuse an empty axis, as pink26's binding does."""
+    """Refuse an empty axis, as pink26's binding does, and an image too large
+    for the core, before any conversion copies it."""
     for axis, size in enumerate(array.shape):
         if size == 0:
             raise ValueError(f"shape[{axis}] = {size} must be positive")
+    framed = 1
+    for size in array.shape:
+        framed *= size + 4
+    if framed > _MAX_POINTS:
+        raise DigitopoError(
+            f"image has {framed} points with its frame of 2 points on every side, "
+            f"at most {_MAX_POINTS} are supported"
+        )
 
 
 def prepare_max_steps(max_steps: int | None) -> int:
@@ -52,6 +66,7 @@ def prepare_image(image: ArrayLike, connectivity: int, dims=(2, 3)) -> tuple[np.
     if array.ndim not in dims:
         expected = " or ".join(f"{d}D" for d in dims)
         raise ValueError(f"expected a {expected} array, got {array.ndim}D")
+    check_extent(array)
     try:
         connectivity = operator.index(connectivity)
     except TypeError:

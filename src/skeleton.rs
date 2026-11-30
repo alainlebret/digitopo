@@ -192,7 +192,7 @@ impl Thinning {
         adjacency: Adjacency,
         priority: Option<&[i32]>,
         inhibit: Option<&[bool]>,
-    ) -> Self {
+    ) -> Result<Self> {
         // The public functions checked the arguments (see `check_thinning`).
         let padded = Padded::new(image, shape);
         let mut flags: Vec<u8> = padded.data.iter().map(|&p| p as u8).collect();
@@ -206,7 +206,7 @@ impl Thinning {
                 }
                 padded_priority
             }
-            None => crate::distance::squared_distance_padded(&padded),
+            None => crate::distance::squared_distance_padded(&padded)?,
         };
         if let Some(inhibit) = inhibit {
             for (i, x) in padded.interior().enumerate() {
@@ -235,7 +235,7 @@ impl Thinning {
             .collect();
         let mut padded = padded;
         padded.data = Vec::new();
-        Thinning {
+        Ok(Thinning {
             shape: padded.shape.clone(),
             padded,
             cube: Cube::new(shape.len()),
@@ -247,7 +247,7 @@ impl Thinning {
             directions,
             direction_bits,
             adjacency,
-        }
+        })
     }
 
     #[inline]
@@ -333,7 +333,7 @@ pub fn ultimate_skeleton(
     inhibit: Option<&[bool]>,
 ) -> Result<Vec<bool>> {
     check_thinning(image, shape, priority, inhibit)?;
-    let mut t = Thinning::new(image, shape, adjacency, priority, inhibit);
+    let mut t = Thinning::new(image, shape, adjacency, priority, inhibit)?;
     let size = t.flags.len();
     let mut queue = PinkTree::new(t.capacity(true));
     // The border test uses all the neighbours (bordext8, bordext26), whatever the adjacency.
@@ -373,8 +373,19 @@ pub fn curvilinear_skeleton(
     inhibit: Option<&[bool]>,
 ) -> Result<Vec<bool>> {
     check_thinning(image, shape, priority, inhibit)?;
+    let default_priority = priority.is_none();
     let priority = priority.map(safe_priority).transpose()?;
-    let mut t = Thinning::new(image, shape, adjacency, priority.as_deref(), inhibit);
+    let mut t = Thinning::new(image, shape, adjacency, priority.as_deref(), inhibit)?;
+    // The default priority (squared distance) follows the same rule: above
+    // about 7 * 10^7 (an inradius of about 8 500 points), `priority * factor`
+    // would overflow the int32 key; the dense rank keeps the order.
+    if default_priority
+        && t.priority
+            .iter()
+            .any(|v| !(PASS_THROUGH_MIN..=PASS_THROUGH_MAX).contains(v))
+    {
+        t.priority = safe_priority(&t.priority)?.into_owned();
+    }
     let size = t.flags.len();
     let three_d = shape.len() == 3;
     let factor: i32 = if three_d { 30 } else { 10 };

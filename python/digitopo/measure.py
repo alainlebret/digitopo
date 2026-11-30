@@ -25,11 +25,18 @@ Two points of the skeleton are linked when they are neighbours for the
 connectivity and no other skeleton point lies in the box that they span
 (the *m-adjacency* of Gonzalez and Woods, extended to 3D): a staircase of
 an 8-connected skeleton is then a chain, not a row of junctions.
+
+A hole may be surrounded by junction points only, for example a one-pixel
+hole in the skeleton of a noisy image. Each such hole gives an INTERNAL
+branch from the junction to itself: the closed path round the hole through
+the junction points. The branches thus keep the cycles of the skeleton, one
+independent loop per hole (per tunnel in 3D).
 """
 
 from __future__ import annotations
 
 import enum
+import warnings
 from dataclasses import dataclass
 
 import numpy as np
@@ -47,7 +54,8 @@ class BranchKind(enum.IntEnum):
     """Kind of a branch, as stored in :attr:`Branches.kind`.
 
     TERMINAL (1): from an end point to a junction. INTERNAL (2): between two
-    junctions, possibly the same one (a loop on a junction). ISOLATED (3):
+    junctions, possibly the same one (a loop on a junction, including the
+    path round a hole surrounded by junction points only). ISOLATED (3):
     between two end points (a lone curve), or a single point. CYCLE (4): a
     closed curve with no end point and no junction.
     """
@@ -133,6 +141,13 @@ def branches(
     -------
     Branches
 
+    Warns
+    -----
+    UserWarning
+        When a component of the skeleton is made of junction points only and
+        surrounds no hole (a block, or the surface left round a cavity): it
+        is not a thin curve and gives no branch. Its points are labelled -1.
+
     Examples
     --------
     A "Y" with three branches of 3 pixels around a centre:
@@ -159,7 +174,16 @@ def branches(
             raise ValueError(f"spacing must have {binary.ndim} values, got {steps.size}")
         if not np.all(np.isfinite(steps)) or np.any(steps <= 0):
             raise ValueError("spacing must hold positive finite values")
-    points, counts, kinds, lengths, labels = _core._branches(binary, connectivity, steps.tolist())
+    points, counts, kinds, lengths, labels, bare = _core._branches(
+        binary, connectivity, steps.tolist()
+    )
+    if bare:
+        warnings.warn(
+            f"{bare} component(s) of the skeleton have no branch: they are made of points "
+            "with three neighbours or more and surround no hole (a block or a surface, "
+            "not a thin curve); their points are labelled -1",
+            stacklevel=2,
+        )
     coordinates = np.stack(np.unravel_index(points, binary.shape), axis=1) if len(points) else (
         np.zeros((0, binary.ndim), dtype=np.intp))
     bounds = np.concatenate([[0], np.cumsum(counts)]).astype(np.intp)

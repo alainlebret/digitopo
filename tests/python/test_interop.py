@@ -265,3 +265,22 @@ def test_watershed_labels_contacts_depend_on_the_connectivity():
 def test_watershed_labels_refuses_bad_markers(markers, error):
     with pytest.raises(error):
         watershed.watershed_labels(np.zeros((4, 4), dtype=np.uint8), markers, 4)
+
+
+def test_watershed_labels_keeps_labels_above_uint32():
+    image = np.zeros((20, 20), dtype=np.uint8)
+    image[:, 10] = 200
+    markers = np.zeros(image.shape, dtype=np.int64)
+    markers[2, 2], markers[15, 15] = 2**40, 5
+    labels = watershed.watershed_labels(image, markers, 4)
+    assert labels.dtype == np.int64
+    assert set(np.unique(labels)) == {0, 5, 2**40}
+    assert (labels[:, :10] == 2**40).all() and (labels[:, 11:] == 5).all()
+
+
+def test_watershed_labels_names_the_lost_label_above_uint32():
+    image = np.zeros((5, 5), dtype=np.uint8)
+    markers = np.zeros(image.shape, dtype=np.int64)
+    markers[2, 2], markers[2, 3], markers[0, 0] = 2**40, 7, 7
+    with pytest.raises(DigitopoError, match=f"marker {2**40} only has points of contact"):
+        watershed.watershed_labels(image, markers, 4)

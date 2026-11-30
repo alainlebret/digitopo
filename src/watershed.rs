@@ -50,17 +50,30 @@ impl Grid {
 }
 
 /// Component tree of the upper level sets (max-tree), with Pink's fields.
+///
+/// Node and point indices are `u32`: an image has at most
+/// [`crate::error::MAX_POINTS`] points, so every index fits and `u32::MAX`
+/// is free for "none". This halves the memory of the `usize` arrays.
 struct Tree {
     level: Vec<u8>,
-    father: Vec<i64>, // -1 for the root
-    sons: Vec<Vec<usize>>,
+    father: Vec<u32>, // NONE for the root
+    sons: Vec<Vec<u32>>,
     /// Number of sons; -2: removed by `recons_tree`, -3: removed by `compress_tree`.
-    nbsons: Vec<i64>,
+    nbsons: Vec<i32>,
     root: usize,
 }
 
-/// Builds the canonical max-tree and the map point -> node (Berger et al. 2007).
-fn max_tree(f: &[u8], grid: &Grid) -> (Tree, Vec<usize>) {
+const NONE: u32 = u32::MAX;
+
+/// Builds the canonical max-tree and the map point -> node (Berger et al.
+/// 2007), with union by rank and path compression in the union-find.
+///
+/// With union by rank the root of a union-find set is not always the
+/// highest point of its component: `repr` keeps that point, which the tree
+/// links (`parent`) use. The links, hence the canonical tree, are those of
+/// the plain algorithm; only the union-find is faster (near linear, where
+/// path compression alone degrades on noisy images).
+fn max_tree(f: &[u8], grid: &Grid) -> (Tree, Vec<u32>) {
     let n = f.len();
     // Points by decreasing level (counting sort, stable).
     let mut count = [0usize; 257];
@@ -70,84 +83,104 @@ fn max_tree(f: &[u8], grid: &Grid) -> (Tree, Vec<usize>) {
     for k in 1..257 {
         count[k] += count[k - 1];
     }
-    let mut order = vec![0usize; n];
+    let mut order = vec![0u32; n];
     for (i, &v) in f.iter().enumerate() {
         let slot = &mut count[NDG_MAX as usize - v as usize];
-        order[*slot] = i;
+        order[*slot] = i as u32;
         *slot += 1;
     }
-    const NONE: usize = usize::MAX;
     let mut parent = vec![NONE; n];
     let mut zpar = vec![NONE; n];
-    fn find(zpar: &mut [usize], mut x: usize) -> usize {
+    let mut repr = vec![NONE; n];
+    let mut rank = vec![0u8; n];
+    fn find(zpar: &mut [u32], x: u32) -> u32 {
         let mut root = x;
-        while zpar[root] != root {
-            root = zpar[root];
+        while zpar[root as usize] != root {
+            root = zpar[root as usize];
         }
-        while zpar[x] != root {
-            let next = zpar[x];
-            zpar[x] = root;
+        let mut x = x;
+        while zpar[x as usize] != root {
+            let next = zpar[x as usize];
+            zpar[x as usize] = root;
             x = next;
         }
         root
     }
     let mut neighbours = Vec::with_capacity(26);
     for &p in &order {
-        parent[p] = p;
-        zpar[p] = p;
+        let pu = p as usize;
+        parent[pu] = p;
+        zpar[pu] = p;
+        repr[pu] = p;
+        let mut zp = p;
         neighbours.clear();
-        grid.for_each_neighbour(p, |q| neighbours.push(q));
+        grid.for_each_neighbour(pu, |q| neighbours.push(q as u32));
         for &q in &neighbours {
-            if zpar[q] != NONE {
-                let r = find(&mut zpar, q);
-                if r != p {
-                    parent[r] = p;
-                    zpar[r] = p;
+            if zpar[q as usize] != NONE {
+                let zq = find(&mut zpar, q);
+                if zq != zp {
+                    // The highest point of q's component hangs from p.
+                    parent[repr[zq as usize] as usize] = p;
+                    let (high, low) = if rank[zp as usize] < rank[zq as usize] {
+                        (zq, zp)
+                    } else {
+                        (zp, zq)
+                    };
+                    zpar[low as usize] = high;
+                    repr[high as usize] = p;
+                    if rank[high as usize] == rank[low as usize] {
+                        rank[high as usize] += 1;
+                    }
+                    zp = high;
                 }
             }
         }
     }
+    drop((zpar, repr, rank));
     // Canonical form: every point points to the canonical point of its node.
     for &p in order.iter().rev() {
-        let q = parent[p];
-        if f[parent[q]] == f[q] {
-            parent[p] = parent[q];
+        let q = parent[p as usize];
+        if f[parent[q as usize] as usize] == f[q as usize] {
+            parent[p as usize] = parent[q as usize];
         }
     }
     // Nodes: the canonical points (the root, or a parent at another level).
     let mut node_of = vec![NONE; n];
     let mut level = Vec::new();
     for &p in order.iter().rev() {
-        if parent[p] == p || f[parent[p]] != f[p] {
-            node_of[p] = level.len();
-            level.push(f[p]);
+        let pu = p as usize;
+        if parent[pu] == p || f[parent[pu] as usize] != f[pu] {
+            node_of[pu] = level.len() as u32;
+            level.push(f[pu]);
         }
     }
+    drop(order);
     let nodes = level.len();
-    let mut father = vec![-1i64; nodes];
+    let mut father = vec![NONE; nodes];
     let mut sons = vec![Vec::new(); nodes];
     let mut root = 0;
     for p in 0..n {
-        if node_of[p] != NONE {
-            if parent[p] == p {
-                root = node_of[p];
+        let node = node_of[p];
+        if node != NONE {
+            if parent[p] as usize == p {
+                root = node as usize;
             } else {
-                let up = node_of[parent[p]];
-                father[node_of[p]] = up as i64;
-                sons[up].push(node_of[p]);
+                let up = node_of[parent[p] as usize];
+                father[node as usize] = up;
+                sons[up as usize].push(node);
             }
         }
     }
-    let map: Vec<usize> = (0..n)
+    let map: Vec<u32> = (0..n)
         .map(|p| {
             if node_of[p] != NONE {
                 node_of[p]
             } else {
-                node_of[parent[p]]
+                node_of[parent[p] as usize]
             }
         })
         .collect();
-    let nbsons = sons.iter().map(|s| s.len() as i64).collect();
+    let nbsons = sons.iter().map(|s| s.len() as i32).collect();
     (
         Tree {
             level,
@@ -163,24 +196,24 @@ fn max_tree(f: &[u8], grid: &Grid) -> (Tree, Vec<usize>) {
 impl Tree {
     /// reconsTree: removes the leaves without a marker, up to their first
     /// marked ancestor, and maps their points to that ancestor.
-    fn recons_tree(&mut self, map: &mut [usize], markers: &[bool]) {
+    fn recons_tree(&mut self, map: &mut [u32], markers: &[bool]) {
         let nodes = self.level.len();
         let mut marked = vec![false; nodes];
         for (i, &m) in markers.iter().enumerate() {
             if m {
-                marked[map[i]] = true;
+                marked[map[i] as usize] = true;
             }
         }
         for d in 0..nodes {
             if self.nbsons[d] == 0 && marked[d] {
                 let mut c = self.father[d];
-                while c != -1 && !marked[c as usize] {
+                while c != NONE && !marked[c as usize] {
                     marked[c as usize] = true;
                     c = self.father[c as usize];
                 }
             }
         }
-        let mut moved = vec![usize::MAX; nodes];
+        let mut moved = vec![NONE; nodes];
         for d in 0..nodes {
             if self.nbsons[d] == 0 && !marked[d] {
                 let mut c = self.father[d] as usize;
@@ -189,43 +222,43 @@ impl Tree {
                 }
                 let mut e = d;
                 while e != c && self.nbsons[e] != -2 {
-                    if self.father[e] == c as i64 {
-                        if let Some(k) = self.sons[c].iter().position(|&s| s == e) {
+                    if self.father[e] as usize == c {
+                        if let Some(k) = self.sons[c].iter().position(|&s| s as usize == e) {
                             self.sons[c].remove(k);
                             self.nbsons[c] -= 1;
                         }
                     }
-                    moved[e] = c;
+                    moved[e] = c as u32;
                     self.nbsons[e] = -2;
                     e = self.father[e] as usize;
                 }
             }
         }
-        for i in 0..map.len() {
-            if self.nbsons[map[i]] == -2 {
-                map[i] = moved[map[i]];
+        for m in map.iter_mut() {
+            if self.nbsons[*m as usize] == -2 {
+                *m = moved[*m as usize];
             }
         }
     }
 
     /// compressTree: removes the nodes with exactly one son (except the root);
     /// their points are mapped to that son, their grey level is kept.
-    fn compress_tree(&mut self, map: &mut [usize]) {
+    fn compress_tree(&mut self, map: &mut [u32]) {
         let nodes = self.level.len();
         let mut flags = vec![false; nodes];
-        let mut moved = vec![usize::MAX; nodes];
+        let mut moved = vec![NONE; nodes];
         for d in 0..nodes {
             if self.nbsons[d] == 0 {
                 let mut c = self.father[d];
-                while c != -1 && !flags[c as usize] {
+                while c != NONE && !flags[c as usize] {
                     let cu = c as usize;
-                    if self.nbsons[cu] == 1 && self.father[cu] != -1 {
+                    if self.nbsons[cu] == 1 && self.father[cu] != NONE {
                         let f = self.father[cu] as usize;
                         let e = self.sons[cu][0];
-                        if let Some(slot) = self.sons[f].iter_mut().find(|s| **s == cu) {
+                        if let Some(slot) = self.sons[f].iter_mut().find(|s| **s == c) {
                             *slot = e;
                         }
-                        self.father[e] = f as i64;
+                        self.father[e as usize] = f as u32;
                         self.nbsons[cu] = -3;
                         moved[cu] = e;
                     }
@@ -235,8 +268,8 @@ impl Tree {
             }
         }
         for m in map.iter_mut() {
-            if self.nbsons[*m] == -3 {
-                *m = moved[*m];
+            if self.nbsons[*m as usize] == -3 {
+                *m = moved[*m as usize];
             }
         }
     }
@@ -246,8 +279,8 @@ impl Tree {
         let mut stack = vec![self.root];
         while let Some(x) = stack.pop() {
             for &s in &self.sons[x] {
-                depth[s] = depth[x] + 1;
-                stack.push(s);
+                depth[s as usize] = depth[x] + 1;
+                stack.push(s as usize);
             }
         }
         depth
@@ -273,10 +306,10 @@ impl Tree {
 }
 
 /// Pink's Watershed(), with pink26's second pass. `f` is the inverted image.
-fn watershed(f: &mut [u8], grid: &Grid, tree: &Tree, map: &mut [usize]) {
+fn watershed(f: &mut [u8], grid: &Grid, tree: &Tree, map: &mut [u32]) {
     let n = f.len();
     let depth = tree.depths();
-    let mut massif: Vec<bool> = map.iter().map(|&c| tree.is_leaf(c)).collect();
+    let mut massif: Vec<bool> = map.iter().map(|&c| tree.is_leaf(c as usize)).collect();
     let mut queued = vec![false; n];
     let mut fahs = BucketQueue::new(false); // Pink's mcfahsalembier.c: Fahp discipline
     let key = |v: u8| NDG_MAX - v;
@@ -315,10 +348,10 @@ fn watershed(f: &mut [u8], grid: &Grid, tree: &Tree, map: &mut [usize]) {
             for &y in &neighbours {
                 if f[y] > f[x] {
                     if first && f[y] == maxval {
-                        components[0] = map[y];
+                        components[0] = map[y] as usize;
                         first = false;
                     } else {
-                        components.push(map[y]);
+                        components.push(map[y] as usize);
                     }
                 }
             }
@@ -335,7 +368,7 @@ fn watershed(f: &mut [u8], grid: &Grid, tree: &Tree, map: &mut [usize]) {
                 continue;
             }
             f[x] = level;
-            map[x] = c;
+            map[x] = c as u32;
             if tree.is_leaf(c) {
                 massif[x] = true;
             }
@@ -361,7 +394,10 @@ pub fn topological_watershed(image: &[u8], shape: &[usize], connectivity: u32) -
     let (mut tree, mut map) = max_tree(&f, &grid);
     tree.compress_tree(&mut map);
     watershed(&mut f, &grid, &tree, &mut map);
-    Ok(map.iter().map(|&c| NDG_MAX - tree.level[c]).collect())
+    Ok(map
+        .iter()
+        .map(|&c| NDG_MAX - tree.level[c as usize])
+        .collect())
 }
 
 /// Watershed lines from markers: `true` outside the basins of the markers.
@@ -372,7 +408,7 @@ pub fn watershed_lines(
     connectivity: u32,
 ) -> Result<Vec<bool>> {
     let (tree, map) = marker_watershed(image, markers, shape, connectivity, false)?;
-    Ok(map.iter().map(|&c| !tree.is_leaf(c)).collect())
+    Ok(map.iter().map(|&c| !tree.is_leaf(c as usize)).collect())
 }
 
 /// Basins of the watershed from markers: 0 on the lines, and on each basin
@@ -396,6 +432,7 @@ pub fn watershed_basins(
     Ok(map
         .iter()
         .map(|&c| {
+            let c = c as usize;
             if !tree.is_leaf(c) {
                 return 0;
             }
@@ -408,6 +445,195 @@ pub fn watershed_basins(
         .collect())
 }
 
+/// Basins labelled by the labels of their markers, as
+/// `skimage.segmentation.watershed(..., watershed_line=True)` with the lines
+/// of the topological watershed (`digitopo.watershed.watershed_labels`).
+///
+/// `labels`: 0 where there is no marker, a positive label on each marker.
+/// The points of a marker that touch a marker of another label are not
+/// markers (two touching markers would form one minimum). Each basin gets
+/// the label of its markers, the lines 0; then a line point whose labelled
+/// neighbours all share one label gets it, unless two labels would touch
+/// (see [`merge_lines`]). Errors: no marker, or a label whose points all
+/// touch other labels.
+pub fn watershed_labels(
+    image: &[u8],
+    labels: &[u32],
+    shape: &[usize],
+    connectivity: u32,
+) -> Result<Vec<u32>> {
+    check(image.len(), shape, connectivity)?;
+    check_same("markers", Some(labels), image.len())?;
+    if labels.iter().all(|&l| l == 0) {
+        return Err(Error::Argument(
+            "markers must contain at least one point".into(),
+        ));
+    }
+    let grid = Grid::new(shape, connectivity);
+    let marked = marked_points(labels, &grid);
+    // The smallest label left without marker point.
+    let present = Present::new(labels);
+    let mut kept = present.empty();
+    for (x, &m) in marked.iter().enumerate() {
+        if m {
+            kept.insert(labels[x]);
+        }
+    }
+    if let Some(lost) = present.values().find(|&v| !kept.contains(v)) {
+        return Err(Error::Argument(format!(
+            "marker {lost} only has points of contact with other labels \
+             (connectivity {connectivity}): it would get no basin"
+        )));
+    }
+    let mut result = watershed_basins(image, &marked, shape, connectivity)?;
+    let basins = result.iter().copied().max().unwrap_or(0) as usize;
+    let mut label_of = vec![0u32; basins + 1];
+    for (x, &m) in marked.iter().enumerate() {
+        if m {
+            let b = result[x] as usize;
+            if label_of[b] == 0 {
+                label_of[b] = labels[x];
+            } else if label_of[b] != labels[x] {
+                return Err(Error::Argument(
+                    "internal error: a basin holds markers of two labels".into(),
+                ));
+            }
+        }
+    }
+    drop(marked);
+    for r in result.iter_mut() {
+        *r = label_of[*r as usize];
+    }
+    merge_lines(&mut result, &grid);
+    Ok(result)
+}
+
+/// The labelled points with no neighbour of another label.
+fn marked_points(labels: &[u32], grid: &Grid) -> Vec<bool> {
+    (0..labels.len())
+        .map(|x| {
+            let l = labels[x];
+            let mut alone = l != 0;
+            if alone {
+                grid.for_each_neighbour(x, |y| alone &= labels[y] == 0 || labels[y] == l);
+            }
+            alone
+        })
+        .collect()
+}
+
+/// The labels present in an image: a table when they are small, a set
+/// otherwise (labels are arbitrary `u32`).
+enum Present {
+    Table(Vec<bool>),
+    Set(std::collections::BTreeSet<u32>),
+}
+
+impl Present {
+    fn new(labels: &[u32]) -> Self {
+        let mut present = Self::empty_for(labels.iter().copied().max().unwrap_or(0), labels.len());
+        for &l in labels {
+            if l != 0 {
+                present.insert(l);
+            }
+        }
+        present
+    }
+
+    fn empty_for(max: u32, points: usize) -> Self {
+        if (max as usize) <= points.max(1 << 16) {
+            Present::Table(vec![false; max as usize + 1])
+        } else {
+            Present::Set(std::collections::BTreeSet::new())
+        }
+    }
+
+    fn empty(&self) -> Self {
+        match self {
+            Present::Table(t) => Present::Table(vec![false; t.len()]),
+            Present::Set(_) => Present::Set(std::collections::BTreeSet::new()),
+        }
+    }
+
+    fn insert(&mut self, l: u32) {
+        match self {
+            Present::Table(t) => t[l as usize] = true,
+            Present::Set(s) => {
+                s.insert(l);
+            }
+        }
+    }
+
+    fn contains(&self, l: u32) -> bool {
+        match self {
+            Present::Table(t) => t[l as usize],
+            Present::Set(s) => s.contains(&l),
+        }
+    }
+
+    /// The labels present, in increasing order.
+    fn values(&self) -> Box<dyn Iterator<Item = u32> + '_> {
+        match self {
+            Present::Table(t) => Box::new((0..t.len() as u32).filter(|&l| t[l as usize])),
+            Present::Set(s) => Box::new(s.iter().copied()),
+        }
+    }
+}
+
+/// Gives its label to every line point (0) whose labelled neighbours share
+/// one, in place; a line point that would make two labels touch stays 0.
+///
+/// Every pass decides on all the candidates from the labels of the previous
+/// pass (simultaneously); two points chosen together that get different
+/// labels side by side go back to 0 and are frozen. Passes stop when no
+/// point is chosen, or when every chosen point clashed.
+fn merge_lines(labels: &mut [u32], grid: &Grid) {
+    let mut candidates: Vec<usize> = (0..labels.len()).filter(|&x| labels[x] == 0).collect();
+    let mut chosen: Vec<(usize, u32)> = Vec::new();
+    loop {
+        chosen.clear();
+        candidates.retain(|&x| {
+            let (mut low, mut high) = (u32::MAX, 0u32);
+            grid.for_each_neighbour(x, |y| {
+                let l = labels[y];
+                if l != 0 {
+                    low = low.min(l);
+                    high = high.max(l);
+                }
+            });
+            if high > 0 && low == high {
+                chosen.push((x, high));
+                false
+            } else {
+                true
+            }
+        });
+        if chosen.is_empty() {
+            return;
+        }
+        for &(x, l) in &chosen {
+            labels[x] = l;
+        }
+        // A chosen point next to another label goes back to 0, frozen (it
+        // leaves the candidates for good).
+        let clashes: Vec<usize> = chosen
+            .iter()
+            .filter(|&&(x, l)| {
+                let mut clash = false;
+                grid.for_each_neighbour(x, |y| clash |= labels[y] != 0 && labels[y] != l);
+                clash
+            })
+            .map(|&(x, _)| x)
+            .collect();
+        for &x in &clashes {
+            labels[x] = 0;
+        }
+        if clashes.len() == chosen.len() {
+            return;
+        }
+    }
+}
+
 /// The watershed from markers, as Pink's command `watershed`: the component
 /// tree and the map point -> node after the lowering. With `only_markers`,
 /// the points at 0 that are not markers are raised to 1 first.
@@ -417,7 +643,7 @@ fn marker_watershed(
     shape: &[usize],
     connectivity: u32,
     only_markers: bool,
-) -> Result<(Tree, Vec<usize>)> {
+) -> Result<(Tree, Vec<u32>)> {
     check(image.len(), shape, connectivity)?;
     check_same("markers", Some(markers), image.len())?;
     if !markers.iter().any(|&m| m) {
@@ -438,7 +664,7 @@ fn marker_watershed(
     tree.recons_tree(&mut map, markers);
     tree.compress_tree(&mut map);
     for (v, &c) in f.iter_mut().zip(&map) {
-        *v = tree.level[c];
+        *v = tree.level[c as usize];
     }
     watershed(&mut f, &grid, &tree, &mut map);
     Ok((tree, map))

@@ -17,14 +17,24 @@ use crate::Adjacency;
 type Mask<'py> = PyReadonlyArrayDyn<'py, bool>;
 type Output<'py, T> = PyResult<Bound<'py, PyArrayDyn<T>>>;
 
-/// Data and shape of an array; C-contiguous arrays (what the package passes)
-/// are read without a copy.
-fn read<'a>(mask: &'a Mask<'_>) -> (std::borrow::Cow<'a, [bool]>, Vec<usize>) {
-    let data = match mask.as_slice() {
-        Ok(slice) => std::borrow::Cow::Borrowed(slice),
-        Err(_) => std::borrow::Cow::Owned(mask.as_array().iter().copied().collect()),
+/// Data (in C order) and shape of an array, copied while the GIL is held.
+///
+/// The core runs with the GIL released (`py.detach`): reading the caller's
+/// buffer there would let another Python thread change it during the call, a
+/// data race. The copy costs one byte per point for masks and uint8 images,
+/// little against the working memory of the operators. A Fortran-ordered or
+/// strided array is read in logical (C) order, never as its raw memory.
+fn owned<T: numpy::Element + Copy>(array: &PyReadonlyArrayDyn<'_, T>) -> (Vec<T>, Vec<usize>) {
+    let data = match array.as_slice() {
+        Ok(slice) if array.is_c_contiguous() => slice.to_vec(),
+        _ => array.as_array().iter().copied().collect(),
     };
-    (data, mask.shape().to_vec())
+    (data, array.shape().to_vec())
+}
+
+/// Data and shape of a mask (see [`owned`]).
+fn read(mask: &Mask<'_>) -> (Vec<bool>, Vec<usize>) {
+    owned(mask)
 }
 
 fn adjacency(py: Python<'_>, shape: &[usize], connectivity: u32) -> PyResult<Adjacency> {
@@ -214,12 +224,7 @@ fn pink_bytes<'py, T: numpy::Element + crate::io::Sample + Sync>(
     py: Python<'py>,
     array: &Bound<'py, PyArrayDyn<T>>,
 ) -> PyResult<Bound<'py, PyBytes>> {
-    let array = array.readonly();
-    let values = match array.as_slice() {
-        Ok(slice) => std::borrow::Cow::Borrowed(slice),
-        Err(_) => std::borrow::Cow::Owned(array.as_array().iter().copied().collect::<Vec<T>>()),
-    };
-    let shape = array.shape().to_vec();
+    let (values, shape) = owned(&array.readonly());
     let bytes = py
         .detach(|| crate::io::write_pink(&shape, &values))
         .map_err(|error| pink_error(py, error))?;
@@ -260,10 +265,7 @@ fn skeleton<'py>(
 ) -> Output<'py, bool> {
     let (image, shape) = read(&mask);
     let adjacency = adjacency(py, &shape, connectivity)?;
-    let priority = priority.as_ref().map(|p| match p.as_slice() {
-        Ok(slice) => std::borrow::Cow::Borrowed(slice),
-        Err(_) => std::borrow::Cow::Owned(p.as_array().iter().copied().collect::<Vec<i32>>()),
-    });
+    let priority = priority.as_ref().map(|p| owned(p).0);
     let inhibit = inhibit.as_ref().map(|i| read(i).0);
     let result = py
         .detach(|| {
@@ -317,12 +319,9 @@ fn _curvilinear_skeleton<'py>(
     )
 }
 
-fn read_u8<'a>(array: &'a PyReadonlyArrayDyn<'_, u8>) -> (std::borrow::Cow<'a, [u8]>, Vec<usize>) {
-    let data = match array.as_slice() {
-        Ok(slice) => std::borrow::Cow::Borrowed(slice),
-        Err(_) => std::borrow::Cow::Owned(array.as_array().iter().copied().collect()),
-    };
-    (data, array.shape().to_vec())
+/// Data and shape of a uint8 image (see [`owned`]).
+fn read_u8(array: &PyReadonlyArrayDyn<'_, u8>) -> (Vec<u8>, Vec<usize>) {
+    owned(array)
 }
 
 #[pyfunction]
@@ -437,7 +436,7 @@ fn _guo_hall_thinning<'py>(
 type Gray<'py> = PyReadonlyArrayDyn<'py, u8>;
 
 /// Data of an optional uint8 array (the condition image).
-fn read_condition<'a>(condition: &'a Option<Gray<'_>>) -> Option<std::borrow::Cow<'a, [u8]>> {
+fn read_condition(condition: &Option<Gray<'_>>) -> Option<Vec<u8>> {
     condition.as_ref().map(|c| read_u8(c).0)
 }
 
@@ -521,16 +520,34 @@ fn _lambda_kernel<'py>(
     write(py, result, &shape)
 }
 
-/// (points, counts per branch, kinds, lengths, labels) of `_branches`.
+#[pyfunction]
+fn _watershed_labels<'py>(
+    py: Python<'py>,
+    image: PyReadonlyArrayDyn<'py, u8>,
+    labels: PyReadonlyArrayDyn<'py, u32>,
+    connectivity: u32,
+) -> Output<'py, u32> {
+    let (data, shape) = read_u8(&image);
+    let (labels, _) = owned(&labels);
+    let result = py
+        .detach(|| crate::watershed::watershed_labels(&data, &labels, &shape, connectivity))
+        .map_err(|e| raise(py, e))?;
+    write(py, result, &shape)
+}
+
+/// (points, counts per branch, kinds, lengths, labels, components made of
+/// junction points only) of `_branches`.
 type BranchArrays<'py> = (
     Bound<'py, PyArray1<i64>>,
     Bound<'py, PyArray1<i64>>,
     Bound<'py, PyArray1<u8>>,
     Bound<'py, PyArray1<f64>>,
     Bound<'py, PyArrayDyn<i32>>,
+    u32,
 );
 
-/// Branches of a skeleton: (points, counts per branch, kinds, lengths, labels).
+/// Branches of a skeleton: (points, counts per branch, kinds, lengths,
+/// labels, components made of junction points only).
 #[pyfunction]
 fn _branches<'py>(
     py: Python<'py>,
@@ -553,6 +570,7 @@ fn _branches<'py>(
         PyArray1::from_vec(py, kinds),
         PyArray1::from_vec(py, b.lengths),
         write(py, b.labels, &shape)?,
+        b.bare_junctions,
     ))
 }
 
@@ -582,6 +600,7 @@ fn _core(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(_watershed_basins, module)?)?;
     module.add_function(wrap_pyfunction!(_parallel_skeleton, module)?)?;
     module.add_function(wrap_pyfunction!(_branches, module)?)?;
+    module.add_function(wrap_pyfunction!(_watershed_labels, module)?)?;
     module.add_function(wrap_pyfunction!(_homotopic_thinning, module)?)?;
     module.add_function(wrap_pyfunction!(_homotopic_thickening, module)?)?;
     module.add_function(wrap_pyfunction!(_homotopic_kernel, module)?)?;

@@ -33,12 +33,13 @@ from __future__ import annotations
 
 import itertools
 import operator
+import re
 
 import numpy as np
 from numpy.typing import ArrayLike
 
 from digitopo import _core
-from digitopo._checks import DigitopoError
+from digitopo._checks import DigitopoError, check_extent
 from digitopo.interop import as_uint8, skimage_connectivity
 
 __all__ = ["topological_watershed", "watershed_labels", "watershed_lines"]
@@ -54,6 +55,7 @@ def _prepare_image(
         raise TypeError(f"unsupported dtype {array.dtype}: expected uint8")
     if array.ndim not in (2, 3):
         raise ValueError(f"expected a 2D or 3D array, got {array.ndim}D")
+    check_extent(array)
     try:
         connectivity = operator.index(connectivity)
     except TypeError:
@@ -191,35 +193,6 @@ def _contacts(labels: np.ndarray, connectivity: int) -> np.ndarray:
     return contact
 
 
-def _merge_lines(labels: np.ndarray, connectivity: int) -> None:
-    """Give its label to every line point whose labelled neighbours share one.
-
-    In place. A line point between two basins of the same label joins them;
-    a line point that would make two labels touch stays 0, so that the lines
-    left are those between different labels, as in scikit-image.
-    """
-    frozen = np.zeros(labels.shape, dtype=bool)
-    info = np.iinfo(np.int64)
-    while True:
-        low = np.full(labels.shape, info.max, dtype=np.int64)
-        high = np.zeros(labels.shape, dtype=np.int64)
-        for here, there in _neighbourhood(labels.shape, connectivity):
-            b = labels[there].astype(np.int64)
-            labelled = b != 0
-            low[here] = np.where(labelled, np.minimum(low[here], b), low[here])
-            high[here] = np.maximum(high[here], b)
-        chosen = (labels == 0) & ~frozen & (high > 0) & (low == high)
-        if not chosen.any():
-            return
-        labels[chosen] = high[chosen].astype(labels.dtype)
-        # Two points chosen at once may get different labels side by side.
-        clash = _contacts(labels, connectivity) & chosen
-        labels[clash] = 0
-        frozen |= clash
-        if not (chosen & ~clash).any():
-            return
-
-
 def watershed_labels(image: ArrayLike, markers: ArrayLike, connectivity: int) -> np.ndarray:
     """Label the basins of the watershed from labelled markers.
 
@@ -307,22 +280,22 @@ def watershed_labels(image: ArrayLike, markers: ArrayLike, connectivity: int) ->
         raise DigitopoError("markers must be 0 (no marker) or a positive label")
     if not labels.any():
         raise DigitopoError("markers must contain at least one point")
-    marked = (labels != 0) & ~_contacts(labels, connectivity)
-    lost = np.setdiff1d(np.unique(labels[labels != 0]), np.unique(labels[marked]))
-    if lost.size:
+    # The core works on uint32 labels: the labels themselves when they fit,
+    # otherwise their dense rank (0 stays 0), mapped back at the end.
+    if int(labels.max()) <= np.iinfo(np.uint32).max:
+        ids, values = np.ascontiguousarray(labels, dtype=np.uint32), None
+    else:
+        values, inverse = np.unique(labels, return_inverse=True)
+        ids = np.ascontiguousarray(inverse.reshape(labels.shape), dtype=np.uint32)
+    try:
+        result = _core._watershed_labels(array, ids, connectivity)
+    except DigitopoError as error:
+        lost = re.match(r"marker (\d+) only has", str(error))
+        if values is None or lost is None:
+            raise
         raise DigitopoError(
-            f"marker {lost[0]} only has points of contact with other labels "
-            f"(connectivity {connectivity}): it would get no basin"
-        )
-    basins = _core._watershed_basins(array, np.ascontiguousarray(marked), connectivity)
-    # The label of each basin: the markers no longer touch, so every basin
-    # holds markers of one label only.
-    pairs = np.unique(
-        np.stack([basins[marked].astype(np.int64), labels[marked].astype(np.int64)]), axis=1
-    )
-    assert not (np.diff(pairs[0]) == 0).any(), "a basin with two labels"
-    lookup = np.zeros(int(basins.max()) + 1, dtype=labels.dtype)
-    lookup[pairs[0]] = pairs[1]
-    result = lookup[basins]
-    _merge_lines(result, connectivity)
-    return result
+            str(error).replace(lost[1], str(values[int(lost[1])]), 1)
+        ) from None
+    if values is not None:
+        return values[result].astype(labels.dtype, copy=False)
+    return result.astype(labels.dtype, copy=False)

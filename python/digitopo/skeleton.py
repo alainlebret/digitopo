@@ -296,6 +296,7 @@ def parallel_skeleton(
         )
     if array.ndim not in (2, 3):
         raise ValueError(f"expected a 2D or 3D array, got {array.ndim}D")
+    check_extent(array)
     try:
         connectivity = operator.index(connectivity)
     except TypeError:
@@ -317,16 +318,8 @@ def parallel_skeleton(
         raise ValueError("shape 'surface' has no meaning in 2D")
     if not isinstance(symmetric, (bool, np.bool_)):
         raise TypeError(f"symmetric must be a bool, got {type(symmetric).__name__}")
-    if max_steps is None:
-        steps = -1
-    else:
-        try:
-            steps = operator.index(max_steps)
-        except TypeError:
-            raise TypeError(
-                f"max_steps must be an integer or None, got {type(max_steps).__name__}"
-            ) from None
-        steps = max(steps, -1)
+    # A negative value, like None, runs until stability.
+    steps = max(prepare_max_steps(max_steps), -1)
     if (array.ndim, shape, bool(symmetric)) not in _PROVIDED:
         raise DigitopoError(
             f"parallel_skeleton does not provide shape={shape!r} with symmetric={bool(symmetric)} "
