@@ -13,7 +13,7 @@ requires-python = ">=3.11"
 dependencies = ["numpy>=1.24"]
 license = "CECILL-2.1"
 license-files = ["LICENSE", "LICENCE-fr"]
-keywords = ["digital topology", "skeleton", "simple points", "watershed", "image processing"]
+keywords = ["digital topology", "simple points", "skeleton", "skeletonization", "thinning", "topological watershed", "Euler characteristic", "image processing", "3D", "Rust"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Science/Research",

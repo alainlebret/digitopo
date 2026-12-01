@@ -54,27 +54,25 @@ print(topology.topology(curve, 8))                # Topology(objects=1, holes=1,
 - Python tests against independent references: a NumPy computation of the topological numbers, SciPy labelling, `skimage.measure.euler_number`.
 - `tests/python/test_oracle_pink26.py`: every function of the API compared point by point with pink26, in 2D and 3D, for the four connectivities, on smooth and noisy random images, with the default, integer and float priorities, with and without `inhibit` (skipped when pink26 is not installed).
 
-Speed on a laptop with 11 cores (Apple silicon), best of 5 runs, `benches/compare_pink26.py`. The results are identical to pink26 in every case.
+Measured with `benches/compare_pink26.py` on a laptop with 11 cores (Apple M3 Pro), digitopo 0.1.0 against pink26 0.1.1: best of 5 runs (3 for the grey-level operators), connectivity 8 in 2D and 26 in 3D. The results are identical to pink26 in every case. *Gain* is the time of pink26 divided by the time of digitopo on 11 threads, its default. pink26 runs on one core: the *1 thread* column (`RAYON_NUM_THREADS=1`) separates what comes from the algorithms from what comes from the cores.
 
-| Image | Function | pink26 | digitopo, 1 thread | digitopo, 11 threads |
-| :--- | :--- | ---: | ---: | ---: |
-| 2D 1024 x 1024 | `simple_points` | 0.009 s | 0.005 s | 0.001 s |
-| 2D 1024 x 1024 | `point_types` | 0.009 s | 0.007 s | 0.001 s |
-| 2D 1024 x 1024 | `ultimate_skeleton` | 0.19 s | 0.19 s | 0.18 s |
-| 2D 1024 x 1024 | `curvilinear_skeleton` | 0.21 s | 0.22 s | 0.20 s |
-| 3D 128^3 | `simple_points` | 1.10 s | 0.047 s | 0.006 s |
-| 3D 128^3 | `point_types` | 1.10 s | 0.12 s | 0.014 s |
-| 3D 128^3 | `ultimate_skeleton` | 1.57 s | 0.71 s | 0.64 s |
-| 3D 128^3 | `curvilinear_skeleton` | 12.5 s | 2.1 s | 2.0 s |
-| 2D 1024 x 1024 | `parallel_skeleton` (ultimate, symmetric) | 1.89 s | | 0.38 s |
-| 3D 128^3 | `parallel_skeleton` (ultimate, symmetric) | 4.29 s | | 0.90 s |
-| 2D 1024 x 1024 | `topological_watershed` | 0.65 s | | 0.38 s |
-| 3D 128^3 | `topological_watershed` | 6.23 s | | 3.56 s |
-| 3D 128^3 | `watershed_lines` | 5.14 s | | 3.15 s |
-| 2D 1024 x 1024 | `homotopic_kernel` (4) | 0.10 s | 0.12 s | |
-| 2D 1024 x 1024 | `lambda_kernel` (4, lambda 10) | 0.36 s | 0.21 s | |
-| 3D 128^3 | `homotopic_kernel` (26) | 20.8 s | 2.6 s | |
-| 3D 128^3 | `homotopic_thinning` (26) | 131 s | 17.1 s | |
+| Image | Function | pink26 | digitopo, 1 thread | digitopo, 11 threads | Gain |
+| :--- | :--- | ---: | ---: | ---: | ---: |
+| 3D 128^3 | `simple_points` | 1.09 s | 0.044 s | 0.007 s | 156x |
+| 3D 128^3 | `point_types` | 1.10 s | 0.12 s | 0.015 s | 73x |
+| 2D 1024 x 1024 | `ultimate_skeleton` | 0.18 s | 0.18 s | 0.17 s | 1.1x |
+| 3D 128^3 | `ultimate_skeleton` | 1.56 s | 0.71 s | 0.66 s | 2.4x |
+| 3D 128^3 | `curvilinear_skeleton` | 12.3 s | 2.04 s | 1.89 s | 6.5x |
+| 2D 1024 x 1024 | `parallel_skeleton` (ultimate, symmetric) | 1.88 s | 2.44 s | 0.38 s | 5.0x |
+| 3D 128^3 | `parallel_skeleton` (ultimate, symmetric) | 4.29 s | 1.48 s | 0.87 s | 4.9x |
+| 2D 1024 x 1024 | `topological_watershed` | 0.61 s | 0.28 s | 0.28 s | 2.2x |
+| 3D 128^3 | `topological_watershed` | 6.32 s | 3.21 s | 3.43 s | 1.8x |
+| 3D 64^3 | `homotopic_kernel` | 2.03 s | 0.22 s | 0.22 s | 9.3x |
+| 3D 64^3 | `homotopic_thinning` | 16.2 s | 2.09 s | 2.09 s | 7.8x |
+| 3D 128^3 | `distance_map` (d26) | 0.17 s | 0.045 s | 0.045 s | 3.7x |
+| 2D 1024 x 1024 | `zhang_wang_thinning` | 0.072 s | 0.048 s | 0.048 s | 1.5x |
+
+The gains come from the algorithms and from the cores, not from Rust itself: compare the *1 thread* column with pink26. The full table, with every function, is in the documentation (*Correspondence with pink26*, *Speed*).
 
 The point-by-point functions, the Euler characteristic and the distance map run on all cores (rayon); set `RAYON_NUM_THREADS` to limit them. The sequential skeletons follow Pink's order point after point and use one core, apart from their distance map.
 
