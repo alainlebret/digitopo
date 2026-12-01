@@ -4,7 +4,7 @@
 
 Digital topology operators for binary and grey-level images in 2D and 3D (simple points also in 4D), written in Rust with a NumPy interface.
 
-Status: beta. Every public function of pink26 is provided, with identical results point by point.
+Status: beta. Every public function of [pink26](https://github.com/alainlebret/pink26) is provided, with identical results point by point.
 
 ## Installation
 
@@ -100,7 +100,7 @@ The code is Copyright Alain Lebret (2026). The operators ported from Pink throug
 
 ## Credits
 
-Based on the work of Gilles Bertrand and Michel Couprie (ESIEE Paris, LIGM) on digital topology, and on Pink, their image processing library. pink26, the C11 and Python update of Pink, serves as the reference for the tests.
+Based on the work of Gilles Bertrand and Michel Couprie (ESIEE Paris, LIGM) on digital topology, and on [Pink](https://github.com/hugues-talbot/pink), their image processing library. [pink26](https://github.com/alainlebret/pink26), the C11 and Python update of Pink, serves as the reference for the tests.
 
 ## References
 

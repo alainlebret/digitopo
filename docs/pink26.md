@@ -1,6 +1,6 @@
 # Correspondence with pink26
 
-pink26 is the C11 and Python update of Pink, the image processing library
+[pink26](https://github.com/alainlebret/pink26) is the C11 and Python update of Pink, the image processing library
 of Michel Couprie and Gilles Bertrand. digitopo is a rewrite in Rust of its
 digital topology part, with the same public API and the same results.
 

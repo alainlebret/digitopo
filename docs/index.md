@@ -22,7 +22,7 @@ It provides:
   pruning of short spurs;
 - a topological evaluation of a segmentation: topology errors and clDice.
 
-The public API is that of pink26, the C11 and Python update of Pink, the
+The public API is that of [pink26](https://github.com/alainlebret/pink26), the C11 and Python update of Pink, the
 image processing library of Michel Couprie and Gilles Bertrand. The results
 are identical to those of pink26 point by point (see
 [Correspondence with pink26](pink26.md)). The modules `measure`,
