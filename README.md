@@ -1,3 +1,5 @@
+<p align="center"><img src="https://raw.githubusercontent.com/alainlebret/digitopo/main/docs/assets/logo.png" alt="digitopo logo: a ring of pixels and, in orange, its skeleton" width="160"></p>
+
 # digitopo
 
 Digital topology operators for binary and grey-level images in 2D and 3D (simple points also in 4D), written in Rust with a NumPy interface.

@@ -14,6 +14,8 @@ copyright: digitopo is distributed under the CeCILL v2.1 licence. Based on the w
 
 theme:
   name: material
+  logo: assets/logo.svg
+  favicon: assets/logo.svg
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
@@ -40,6 +42,7 @@ theme:
 # The griffe extension is code for the build, not a page.
 exclude_docs: |
   extensions/
+  assets/make_logo.py
 
 nav:
   - Home: index.md
