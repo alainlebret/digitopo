@@ -15,7 +15,7 @@ license = "CECILL-2.1"
 license-files = ["LICENSE", "LICENCE-fr"]
 keywords = ["digital topology", "simple points", "skeleton", "skeletonization", "thinning", "topological watershed", "Euler characteristic", "image processing", "3D", "Rust"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 4 - Beta",
     "Intended Audience :: Science/Research",
     "Intended Audience :: Education",
     "Operating System :: MacOS",

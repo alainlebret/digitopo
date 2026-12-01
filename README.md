@@ -4,7 +4,7 @@
 
 Digital topology operators for binary and grey-level images in 2D and 3D (simple points also in 4D), written in Rust with a NumPy interface.
 
-Status: alpha. Every public function of pink26 is provided, with identical results point by point.
+Status: beta. Every public function of pink26 is provided, with identical results point by point.
 
 ## Installation
 
