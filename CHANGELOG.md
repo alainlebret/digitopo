@@ -6,8 +6,10 @@ numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-First public release, to be published as 0.1.0. The changes made during
-the development, before this release, are in the git history.
+## [0.1.0] - 2026-12-01
+
+First public release. The changes made during the development, before this
+release, are in the git history.
 
 ### Added
 
@@ -85,3 +87,6 @@ the development, before this release, are in the git history.
 - Online documentation with MkDocs: concepts, illustrated examples,
   reference of every module, built with `mkdocs build --strict` and
   published on GitHub Pages by `.github/workflows/docs.yml`.
+
+[Unreleased]: https://github.com/alainlebret/digitopo/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/alainlebret/digitopo/releases/tag/v0.1.0
