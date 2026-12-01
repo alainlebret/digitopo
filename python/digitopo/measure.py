@@ -40,7 +40,7 @@ import warnings
 from dataclasses import dataclass
 
 import numpy as np
-from numpy.typing import ArrayLike
+from numpy.typing import ArrayLike, NDArray
 
 from digitopo import _core
 from digitopo._checks import prepare_image
@@ -95,7 +95,7 @@ class Branches:
     end: np.ndarray
     length: np.ndarray
     kind: np.ndarray
-    paths: list
+    paths: list[NDArray[np.intp]]
     labels: np.ndarray
     skeleton: np.ndarray
 
@@ -110,6 +110,7 @@ class Branches:
 def branches(
     skeleton: ArrayLike,
     connectivity: int,
+    *,
     spacing: ArrayLike | None = None,
     thin: bool = True,
 ) -> Branches:
@@ -148,6 +149,17 @@ def branches(
         surrounds no hole (a block, or the surface left round a cavity): it
         is not a thin curve and gives no branch. Its points are labelled -1.
 
+    Raises
+    ------
+    TypeError
+        If ``skeleton`` has a floating-point dtype or ``connectivity`` is not an integer.
+    ValueError
+        If ``skeleton`` is not 2D or 3D, has an empty axis, or ``connectivity`` does
+        not exist in its dimension, or ``spacing`` does not hold one positive
+        finite value per axis.
+    digitopo.DigitopoError
+        If ``connectivity`` is 18, or the image is too large for the core.
+
     Examples
     --------
     A "Y" with three branches of 3 pixels around a centre:
@@ -184,15 +196,26 @@ def branches(
             "not a thin curve); their points are labelled -1",
             stacklevel=2,
         )
-    coordinates = np.stack(np.unravel_index(points, binary.shape), axis=1) if len(points) else (
-        np.zeros((0, binary.ndim), dtype=np.intp))
+    coordinates = (
+        np.stack(np.unravel_index(points, binary.shape), axis=1)
+        if len(points)
+        else (np.zeros((0, binary.ndim), dtype=np.intp))
+    )
     bounds = np.concatenate([[0], np.cumsum(counts)]).astype(np.intp)
-    paths = [coordinates[bounds[k]:bounds[k + 1]] for k in range(len(counts))]
+    paths = [coordinates[bounds[k] : bounds[k + 1]] for k in range(len(counts))]
     start = np.array([p[0] for p in paths], dtype=np.intp).reshape(-1, binary.ndim)
-    end = np.array([p[0] if kind == BranchKind.CYCLE else p[-1] for p, kind in zip(paths, kinds)],
-                   dtype=np.intp).reshape(-1, binary.ndim)
+    end = np.array(
+        [p[0] if kind == BranchKind.CYCLE else p[-1] for p, kind in zip(paths, kinds, strict=True)],
+        dtype=np.intp,
+    ).reshape(-1, binary.ndim)
     return Branches(
-        start=start, end=end, length=lengths, kind=kinds, paths=paths, labels=labels, skeleton=binary
+        start=start,
+        end=end,
+        length=lengths,
+        kind=kinds,
+        paths=paths,
+        labels=labels,
+        skeleton=binary,
     )
 
 
@@ -200,9 +223,10 @@ def prune(
     skeleton: ArrayLike,
     connectivity: int,
     min_length: float,
+    *,
     spacing: ArrayLike | None = None,
     thin: bool = True,
-) -> np.ndarray:
+) -> NDArray[np.bool_]:
     """Remove the short terminal branches (spurs) of a skeleton.
 
     One pass: every TERMINAL branch shorter than ``min_length`` (in the
@@ -235,6 +259,17 @@ def prune(
     numpy.ndarray
         New ``bool`` array: the (thinned) skeleton without its short spurs.
 
+    Raises
+    ------
+    TypeError
+        If ``skeleton`` has a floating-point dtype or ``connectivity`` is not an integer.
+    ValueError
+        If ``skeleton`` is not 2D or 3D, has an empty axis, or ``connectivity`` does
+        not exist in its dimension, ``spacing`` does not hold one positive
+        finite value per axis, or ``min_length`` is negative or not finite.
+    digitopo.DigitopoError
+        If ``connectivity`` is 18, or the image is too large for the core.
+
     Examples
     --------
     A segment of 21 pixels with a spur of 2 pixels in its middle:
@@ -251,9 +286,9 @@ def prune(
     """
     if not np.isfinite(min_length) or min_length < 0:
         raise ValueError(f"min_length must be a non-negative finite number, got {min_length}")
-    measured = branches(skeleton, connectivity, spacing, thin)
+    measured = branches(skeleton, connectivity, spacing=spacing, thin=thin)
     result = measured.skeleton.copy()
-    for path, length, kind in zip(measured.paths, measured.length, measured.kind):
+    for path, length, kind in zip(measured.paths, measured.length, measured.kind, strict=True):
         if kind == BranchKind.TERMINAL and length < min_length:
             # The path runs from the end point to the junction: keep the junction.
             result[tuple(path[:-1].T)] = False

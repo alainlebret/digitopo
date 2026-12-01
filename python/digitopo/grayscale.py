@@ -38,7 +38,7 @@ Connectivity
 In grayscale, ``connectivity`` is the connectivity of the **minima** (the
 dark regions), as in [CBB01] and Pink. The sections (the bright regions) use
 the complementary connectivity. This is not the convention of the binary
-functions, where the connectivity is the one of the object: on a 0/1 image,
+functions, where the connectivity is that of the object: on a 0/1 image,
 ``connectivity=4`` thins like a binary 8-connected object on a 4-connected
 background, and ``connectivity=8`` like a 4-connected object on an
 8-connected background. Accepted values: 4 or 8 in 2D, 6 or 26 in 3D (18 is
@@ -80,7 +80,7 @@ from __future__ import annotations
 import operator
 
 import numpy as np
-from numpy.typing import ArrayLike
+from numpy.typing import ArrayLike, NDArray
 
 from digitopo import _core
 from digitopo._checks import DigitopoError, check_extent, prepare_max_steps
@@ -174,7 +174,7 @@ def homotopic_thinning(
     max_steps: int | None = None,
     *,
     convert: bool = False,
-) -> np.ndarray:
+) -> NDArray[np.uint8]:
     """Lower the destructible points of a grayscale image, step by step.
 
     Each step lowers, one after the other, every point that was destructible
@@ -286,7 +286,7 @@ def homotopic_thickening(
     max_steps: int | None = None,
     *,
     convert: bool = False,
-) -> np.ndarray:
+) -> NDArray[np.uint8]:
     """Raise the constructible points of a grayscale image, step by step.
 
     The dual of :func:`homotopic_thinning`: each step raises, one after the
@@ -382,7 +382,7 @@ def homotopic_kernel(
     condition: ArrayLike | None = None,
     *,
     convert: bool = False,
-) -> np.ndarray:
+) -> NDArray[np.uint8]:
     """Lower the destructible points of a grayscale image until none is left.
 
     Also called the *ultimate homotopic thinning*. The destructible points
@@ -472,7 +472,7 @@ def lambda_kernel(
     condition: ArrayLike | None = None,
     *,
     convert: bool = False,
-) -> np.ndarray:
+) -> NDArray[np.uint8]:
     """Remove the minima and the peaks of contrast at most ``lambda_``, then thin.
 
     Lowers the lambda-destructible points above their condition value,

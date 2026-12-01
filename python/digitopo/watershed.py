@@ -34,9 +34,11 @@ from __future__ import annotations
 import itertools
 import operator
 import re
+from collections.abc import Iterator
+from typing import Any
 
 import numpy as np
-from numpy.typing import ArrayLike
+from numpy.typing import ArrayLike, NDArray
 
 from digitopo import _core
 from digitopo._checks import DigitopoError, check_extent
@@ -75,7 +77,7 @@ def topological_watershed(
     connectivity: int,
     *,
     convert: bool = False,
-) -> np.ndarray:
+) -> NDArray[np.uint8]:
     """Lower a grey-level image to its topological watershed.
 
     Lowers W-destructible points until none is left. The result is a new
@@ -101,6 +103,19 @@ def topological_watershed(
     numpy.ndarray
         New ``uint8`` array with the shape of ``image``.
 
+    Raises
+    ------
+    TypeError
+        If ``image`` is not ``uint8`` (with ``convert=False``), or
+        ``connectivity`` is not an integer.
+    ValueError
+        If ``image`` is not 2D or 3D or has an empty axis, ``connectivity`` is
+        not 4 or 8 (2D) or 6, 18 or 26 (3D), or, with ``convert=True``, the
+        values of ``image`` are out of range (see
+        :func:`digitopo.interop.as_uint8`).
+    digitopo.DigitopoError
+        If the image is too large for the core.
+
     Examples
     --------
     >>> import numpy as np, digitopo
@@ -120,7 +135,7 @@ def watershed_lines(
     connectivity: int,
     *,
     convert: bool = False,
-) -> np.ndarray:
+) -> NDArray[np.bool_]:
     """Watershed lines of a grey-level image, from markers.
 
     Each marker region becomes the only minimum of its basin; the result is
@@ -140,13 +155,26 @@ def watershed_lines(
     convert : bool, default False
         If ``True``, ``image`` is first converted by
         :func:`digitopo.interop.as_uint8` (floats in [0, 1] as in
-        scikit-image, ``bool``, integers from 0 to 255). The result stays
-        ``uint8``. With ``False``, as in pink26, only ``uint8`` is accepted.
+        scikit-image, ``bool``, integers from 0 to 255); the lines are
+        computed on that ``uint8`` image. With ``False``, as in pink26, only ``uint8`` is accepted.
 
     Returns
     -------
     numpy.ndarray
         New ``bool`` array: ``True`` on the lines, ``False`` in the basins.
+
+    Raises
+    ------
+    TypeError
+        If ``image`` is not ``uint8`` (with ``convert=False``), ``markers`` is
+        not ``bool`` or ``uint8``, or ``connectivity`` is not an integer.
+    ValueError
+        If ``image`` is not 2D or 3D or has an empty axis, ``connectivity`` is
+        not 4 or 8 (2D) or 6, 18 or 26 (3D), ``markers`` does not have the
+        shape of ``image`` or has no marker, or, with ``convert=True``, the
+        values of ``image`` are out of range.
+    digitopo.DigitopoError
+        If the image is too large for the core.
 
     Examples
     --------
@@ -172,15 +200,17 @@ def watershed_lines(
     return _core._watershed_lines(array, np.ascontiguousarray(marker_array != 0), connectivity)
 
 
-def _neighbourhood(shape: tuple[int, ...], connectivity: int):
+def _neighbourhood(
+    shape: tuple[int, ...], connectivity: int
+) -> Iterator[tuple[tuple[slice, ...], tuple[slice, ...]]]:
     """Pairs of slices (point, neighbour) for every offset of the connectivity."""
     rank = skimage_connectivity(len(shape), connectivity)
     for offset in itertools.product((-1, 0, 1), repeat=len(shape)):
         moved = sum(o != 0 for o in offset)
         if moved == 0 or moved > rank:
             continue
-        here = tuple(slice(max(-o, 0), n - max(o, 0)) for o, n in zip(offset, shape))
-        there = tuple(slice(max(o, 0), n - max(-o, 0)) for o, n in zip(offset, shape))
+        here = tuple(slice(max(-o, 0), n - max(o, 0)) for o, n in zip(offset, shape, strict=True))
+        there = tuple(slice(max(o, 0), n - max(-o, 0)) for o, n in zip(offset, shape, strict=True))
         yield here, there
 
 
@@ -193,7 +223,9 @@ def _contacts(labels: np.ndarray, connectivity: int) -> np.ndarray:
     return contact
 
 
-def watershed_labels(image: ArrayLike, markers: ArrayLike, connectivity: int) -> np.ndarray:
+def watershed_labels(
+    image: ArrayLike, markers: ArrayLike, connectivity: int
+) -> NDArray[np.integer[Any]]:
     """Label the basins of the watershed from labelled markers.
 
     The counterpart of ``skimage.segmentation.watershed(image, markers,
@@ -208,7 +240,7 @@ def watershed_labels(image: ArrayLike, markers: ArrayLike, connectivity: int) ->
     point whose labelled neighbours all have one label gets it, unless two
     labels would touch. The lines left separate different labels only.
 
-    Two differences with :func:`watershed_lines`, which follows pink26:
+    Three differences with :func:`watershed_lines`, which follows pink26:
 
     * the markers are the only points at level 0: the other points at 0 are
       raised to 1 first, so that two markers joined through points at 0 stay
@@ -234,7 +266,7 @@ def watershed_labels(image: ArrayLike, markers: ArrayLike, connectivity: int) ->
         least one marker is required.
     connectivity : int
         Connectivity of the basins and the markers: 4 or 8 in 2D, 6, 18 or 26
-        in 3D (:func:`digitopo.connectivity` converts the one of
+        in 3D (:func:`digitopo.connectivity` converts that of
         scikit-image).
 
     Returns
@@ -277,9 +309,9 @@ def watershed_labels(image: ArrayLike, markers: ArrayLike, connectivity: int) ->
             f"markers has shape {labels.shape}, expected the shape of the image {array.shape}"
         )
     if labels.size and labels.min() < 0:
-        raise DigitopoError("markers must be 0 (no marker) or a positive label")
+        raise ValueError("markers must be 0 (no marker) or a positive label")
     if not labels.any():
-        raise DigitopoError("markers must contain at least one point")
+        raise ValueError("markers must contain at least one point")
     # The core works on uint32 labels: the labels themselves when they fit,
     # otherwise their dense rank (0 stays 0), mapped back at the end.
     if int(labels.max()) <= np.iinfo(np.uint32).max:
@@ -293,9 +325,7 @@ def watershed_labels(image: ArrayLike, markers: ArrayLike, connectivity: int) ->
         lost = re.match(r"marker (\d+) only has", str(error))
         if values is None or lost is None:
             raise
-        raise DigitopoError(
-            str(error).replace(lost[1], str(values[int(lost[1])]), 1)
-        ) from None
+        raise DigitopoError(str(error).replace(lost[1], str(values[int(lost[1])]), 1)) from None
     if values is not None:
         return values[result].astype(labels.dtype, copy=False)
     return result.astype(labels.dtype, copy=False)

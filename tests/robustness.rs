@@ -305,11 +305,12 @@ fn components(mask: &[bool], shape: &[usize], offs: &[Vec<isize>]) -> usize {
             let c = coordinates(x, shape);
             for o in offs {
                 let d: Vec<isize> = c.iter().zip(o).map(|(&a, &b)| a as isize + b).collect();
-                if let Some(y) = index(&d, shape) {
-                    if mask[y] && !seen[y] {
-                        seen[y] = true;
-                        stack.push(y);
-                    }
+                if let Some(y) = index(&d, shape)
+                    && mask[y]
+                    && !seen[y]
+                {
+                    seen[y] = true;
+                    stack.push(y);
                 }
             }
         }

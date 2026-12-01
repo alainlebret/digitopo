@@ -10,9 +10,8 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.colors import ListedColormap
-
 from digitopo import measure, skeleton, topology
+from matplotlib.colors import ListedColormap
 
 FIGURES = Path(__file__).resolve().parents[2] / "figures"
 TEXT = "#222222"

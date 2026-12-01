@@ -2,14 +2,13 @@
 
 import numpy as np
 import pytest
+from conftest import blobs, noise
+from digitopo import DigitopoError, topology
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from hypothesis.extra.numpy import arrays
 from scipy import ndimage as ndi
 from skimage.measure import euler_number
-
-from conftest import blobs, noise
-from digitopo import DigitopoError, topology
 
 EIGHT = np.ones((3, 3), dtype=bool)
 FOUR = ndi.generate_binary_structure(2, 1)

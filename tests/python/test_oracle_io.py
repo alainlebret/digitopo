@@ -10,10 +10,9 @@ and through the public functions on files of a temporary directory.
 
 import sys
 
+import digitopo
 import numpy as np
 import pytest
-
-import digitopo
 from digitopo import _core, io
 
 pink26 = pytest.importorskip("pink26")
@@ -42,7 +41,7 @@ def outcome(read, data):
         array = read(data)
     except (pink26.Pink26Error, digitopo.DigitopoError) as error:
         return ("DigitopoError", str(error))
-    except Exception as error:  # noqa: BLE001 - the type is what is compared
+    except Exception as error:
         return (type(error).__name__, str(error))
     return ("array", array.dtype.str, array.shape, array.tobytes())
 
@@ -113,7 +112,7 @@ def write_outcome(write, path, image):
         write(path, image)
     except (pink26.Pink26Error, digitopo.DigitopoError) as error:
         return ("DigitopoError", str(error))
-    except Exception as error:  # noqa: BLE001
+    except Exception as error:
         return (type(error).__name__, str(error))
     return ("written", path.read_bytes())
 

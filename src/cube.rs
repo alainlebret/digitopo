@@ -112,7 +112,7 @@ impl Cube {
     /// True if the point whose neighbours are given by `configuration` is simple.
     ///
     /// Bit b of `configuration` is set when the neighbour b belongs to the
-    /// object; see [`configuration`] for the order of the neighbours.
+    /// object; see `grid::configuration` for the order of the neighbours.
     pub fn is_simple(&self, configuration: u128) -> bool {
         let count = self.face_dim.len();
         let mut in_attachment = [false; 81];
@@ -120,7 +120,11 @@ impl Cube {
         for g in (0..count).filter(|&g| g != self.centre) {
             if self.owners[g] & configuration != 0 {
                 in_attachment[g] = true;
-                euler += if self.face_dim[g] % 2 == 0 { 1 } else { -1 };
+                euler += if self.face_dim[g].is_multiple_of(2) {
+                    1
+                } else {
+                    -1
+                };
             }
         }
         if euler != 1 {

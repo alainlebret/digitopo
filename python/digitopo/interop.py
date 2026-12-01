@@ -25,9 +25,7 @@ import operator
 from math import comb
 
 import numpy as np
-from numpy.typing import ArrayLike
-
-from digitopo._checks import DigitopoError
+from numpy.typing import ArrayLike, NDArray
 
 __all__ = ["as_uint8", "connectivity", "skimage_connectivity"]
 
@@ -78,6 +76,14 @@ def connectivity(ndim: int, skimage_connectivity: int) -> int:
     int
         The number of neighbours of a point.
 
+    Raises
+    ------
+    TypeError
+        If ``ndim`` or ``skimage_connectivity`` is not an integer.
+    ValueError
+        If ``ndim`` is below 1, or ``skimage_connectivity`` is not between 1
+        and ``ndim``.
+
     Examples
     --------
     >>> import digitopo
@@ -89,11 +95,9 @@ def connectivity(ndim: int, skimage_connectivity: int) -> int:
     ndim = _index("ndim", ndim)
     rank = _index("skimage_connectivity", skimage_connectivity)
     if ndim < 1:
-        raise DigitopoError(f"ndim must be at least 1, got {ndim}")
+        raise ValueError(f"ndim must be at least 1, got {ndim}")
     if not 1 <= rank <= ndim:
-        raise DigitopoError(
-            f"a scikit-image connectivity is between 1 and ndim = {ndim}, got {rank}"
-        )
+        raise ValueError(f"a scikit-image connectivity is between 1 and ndim = {ndim}, got {rank}")
     return _neighbours(ndim, rank)
 
 
@@ -117,6 +121,15 @@ def skimage_connectivity(ndim: int, connectivity: int) -> int:
     int
         From 1 to ``ndim``.
 
+    Raises
+    ------
+    TypeError
+        If ``ndim`` or ``connectivity`` is not an integer.
+    ValueError
+        If ``ndim`` is below 1, or ``connectivity`` is not a number of
+        neighbours of the ``ndim``-dimensional grid (4 or 8 in 2D, 6, 18 or 26
+        in 3D, ...).
+
     Examples
     --------
     >>> import digitopo
@@ -126,17 +139,15 @@ def skimage_connectivity(ndim: int, connectivity: int) -> int:
     ndim = _index("ndim", ndim)
     value = _index("connectivity", connectivity)
     if ndim < 1:
-        raise DigitopoError(f"ndim must be at least 1, got {ndim}")
+        raise ValueError(f"ndim must be at least 1, got {ndim}")
     allowed = [_neighbours(ndim, rank) for rank in range(1, ndim + 1)]
     if value not in allowed:
         listed = ", ".join(map(str, allowed))
-        raise DigitopoError(
-            f"connectivity {value} is not defined for a {ndim}D image: use {listed}"
-        )
+        raise ValueError(f"connectivity {value} is not defined for a {ndim}D image: use {listed}")
     return allowed.index(value) + 1
 
 
-def as_uint8(image: ArrayLike) -> np.ndarray:
+def as_uint8(image: ArrayLike) -> NDArray[np.uint8]:
     """Return a grey-level image as ``uint8``, for the grey-level functions.
 
     The conversion depends on the dtype, and refuses the values that it
@@ -170,7 +181,7 @@ def as_uint8(image: ArrayLike) -> np.ndarray:
     ------
     TypeError
         For another dtype (complex, object...).
-    DigitopoError
+    ValueError
         For integers outside 0..255, or floats outside [0, 1] or NaN.
 
     Examples
@@ -189,7 +200,7 @@ def as_uint8(image: ArrayLike) -> np.ndarray:
         return np.ascontiguousarray(np.where(array, np.uint8(255), np.uint8(0)))
     if kind in "iu":
         if array.size and (array.min() < 0 or array.max() > 255):
-            raise DigitopoError(
+            raise ValueError(
                 f"image has values from {array.min()} to {array.max()}: an integer image "
                 "must lie between 0 and 255 (rescale it, or convert it to floats in [0, 1])"
             )
@@ -197,10 +208,10 @@ def as_uint8(image: ArrayLike) -> np.ndarray:
     if kind == "f":
         if array.size:
             if np.isnan(array).any():
-                raise DigitopoError("image contains NaN")
+                raise ValueError("image contains NaN")
             low, high = float(array.min()), float(array.max())
             if low < 0.0 or high > 1.0:
-                raise DigitopoError(
+                raise ValueError(
                     f"image has values from {low:g} to {high:g}: a float image must lie "
                     "between 0 and 1 (for example skimage.exposure.rescale_intensity("
                     "image, out_range=(0.0, 1.0)))"

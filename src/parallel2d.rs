@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: CECILL-2.1
 // Copyright (c) 2026 Alain Lebret. Distributed under the CeCILL v2.1 licence (see LICENSE).
+// Portions Copyright ESIEE (2009): from Pink (Michel Couprie, Gilles Bertrand), through pink26.
 
 //! Parallel 2D thinning based on critical kernels (8-connected objects).
 //!

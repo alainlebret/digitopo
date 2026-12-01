@@ -33,9 +33,10 @@ Understanding 55(3), 1992, pp. 317-328.
 from __future__ import annotations
 
 import operator
+from collections.abc import Callable
 
 import numpy as np
-from numpy.typing import ArrayLike
+from numpy.typing import ArrayLike, NDArray
 
 from digitopo import _core
 from digitopo._checks import (
@@ -61,7 +62,9 @@ _PASS_THROUGH_MIN = -(-_INT32_MIN // 30)  # C division truncates toward zero
 _PASS_THROUGH_MAX = (_INT32_MAX - 44) // 30
 
 
-def _prepare_priority(priority: ArrayLike | None, shape: tuple[int, ...], curvilinear: bool):
+def _prepare_priority(
+    priority: ArrayLike | None, shape: tuple[int, ...], curvilinear: bool
+) -> NDArray[np.int32] | None:
     """Return None or an int32 array that orders the points like ``priority``.
 
     Integer values within the safe range are kept as they are; any other
@@ -85,12 +88,16 @@ def _prepare_priority(priority: ArrayLike | None, shape: tuple[int, ...], curvil
         )
     if kind == "f" and array.dtype.itemsize not in (4, 8):
         raise TypeError(f"unsupported priority dtype {array.dtype}: expected float32 or float64")
-    if kind in "iu" and array.dtype not in (np.uint8, np.int32):
-        if array.size and (int(array.min()) < _INT32_MIN or int(array.max()) > _INT32_MAX):
-            raise ValueError(
-                f"priority values do not fit in int32 (dtype {array.dtype}): "
-                "rescale them, for example with numpy.unique(..., return_inverse=True)"
-            )
+    if (
+        kind in "iu"
+        and array.dtype not in (np.uint8, np.int32)
+        and array.size
+        and (int(array.min()) < _INT32_MIN or int(array.max()) > _INT32_MAX)
+    ):
+        raise ValueError(
+            f"priority values do not fit in int32 (dtype {array.dtype}): "
+            "rescale them, for example with numpy.unique(..., return_inverse=True)"
+        )
     values = array.astype(np.float64)
     if np.isnan(values).any():
         raise ValueError("priority holds NaN")
@@ -109,7 +116,14 @@ def _prepare_priority(priority: ArrayLike | None, shape: tuple[int, ...], curvil
     return np.ascontiguousarray(ranks.reshape(shape).astype(np.int32))
 
 
-def _run(function, image, connectivity, priority, inhibit, curvilinear):
+def _run(
+    function: Callable[..., NDArray[np.bool_]],
+    image: ArrayLike,
+    connectivity: int,
+    priority: ArrayLike | None,
+    inhibit: ArrayLike | None,
+    curvilinear: bool,
+) -> NDArray[np.bool_]:
     binary, connectivity = prepare_image(image, connectivity)
     priority = _prepare_priority(priority, binary.shape, curvilinear)
     inhibit = prepare_mask("inhibit", inhibit, binary.shape)
@@ -121,7 +135,7 @@ def ultimate_skeleton(
     connectivity: int,
     priority: ArrayLike | None = None,
     inhibit: ArrayLike | None = None,
-) -> np.ndarray:
+) -> NDArray[np.bool_]:
     """Compute the ultimate homotopic skeleton of a binary image.
 
     Repeats until no point changes: among the simple points of the object
@@ -147,6 +161,18 @@ def ultimate_skeleton(
     numpy.ndarray
         New ``bool`` array, ``True`` on the skeleton.
 
+    Raises
+    ------
+    TypeError
+        If ``image`` has a floating-point dtype, ``connectivity`` is not an integer, or
+        ``priority`` or ``inhibit`` has an unsupported dtype.
+    ValueError
+        If ``image`` is not 2D or 3D, has an empty axis, or ``connectivity`` does
+        not exist in its dimension; if ``priority`` or ``inhibit`` does not have
+        the shape of ``image``, or integer priorities do not fit in int32.
+    digitopo.DigitopoError
+        If ``connectivity`` is 18, or the image is too large for the core.
+
     Examples
     --------
     >>> import numpy as np, digitopo
@@ -162,7 +188,7 @@ def curvilinear_skeleton(
     connectivity: int,
     priority: ArrayLike | None = None,
     inhibit: ArrayLike | None = None,
-) -> np.ndarray:
+) -> NDArray[np.bool_]:
     """Compute the curvilinear homotopic skeleton of a binary image.
 
     The same thinning as :func:`ultimate_skeleton`, except that the points
@@ -173,7 +199,11 @@ def curvilinear_skeleton(
 
     In 3D, Pink orders the points by ``30 * priority + d``, where ``d``
     codes the background face neighbours: the differences between the
-    priority values matter, not only their order.
+    priority values matter, not only their order. In 2D, the key is
+    ``10 * priority + d`` and the points are taken in batches of equal
+    ``key / 10``, truncated toward zero as in C: the priorities -1 and 0 then
+    fall in the same batch. Use non-negative priorities (the default, the
+    squared distance, is) to have one batch per priority value.
 
     Parameters
     ----------
@@ -190,6 +220,19 @@ def curvilinear_skeleton(
     -------
     numpy.ndarray
         New ``bool`` array, ``True`` on the skeleton.
+
+    Raises
+    ------
+    TypeError
+        If ``image`` has a floating-point dtype, ``connectivity`` is not an integer, or
+        ``priority`` or ``inhibit`` has an unsupported dtype.
+    ValueError
+        If ``image`` is not 2D or 3D, has an empty axis, or ``connectivity`` does
+        not exist in its dimension; if ``priority`` or ``inhibit`` does not have
+        the shape of ``image``, or integer priorities do not fit in int32.
+    digitopo.DigitopoError
+        If ``connectivity`` is 18, ``priority`` has more distinct values than
+        Pink's keys can order, or the image is too large for the core.
 
     Examples
     --------
@@ -223,7 +266,7 @@ def parallel_skeleton(
     symmetric: bool = True,
     max_steps: int | None = None,
     inhibit: ArrayLike | None = None,
-) -> np.ndarray:
+) -> NDArray[np.bool_]:
     """Thin a binary image in parallel with critical kernels.
 
     Each step removes at once all the simple points, except that each small
@@ -256,6 +299,11 @@ def parallel_skeleton(
     surface      True       (none)     lskelSK3
     ===========  =========  =========  ===========
 
+    The transformation is not idempotent: applied again to its result, a
+    curvilinear or surface skeleton may lose more points (its curves are two
+    points thick in places, where the symmetric kernels keep both points).
+    The topology is kept in every case.
+
     Parameters
     ----------
     image : array_like
@@ -277,6 +325,21 @@ def parallel_skeleton(
     -------
     numpy.ndarray
         New ``bool`` array, ``True`` on the result.
+
+    Raises
+    ------
+    TypeError
+        If ``image`` has a floating-point dtype, or ``connectivity``,
+        ``symmetric`` or ``max_steps`` has the wrong type.
+    ValueError
+        If ``image`` is not 2D or 3D or has an empty axis, ``connectivity`` does
+        not exist in its dimension, ``shape`` is unknown (or ``"surface"`` in
+        2D), ``max_steps`` does not fit in int32, or ``inhibit`` does not have
+        the shape of ``image``.
+    digitopo.DigitopoError
+        If ``connectivity`` is the small one (4 or 6), Pink provides no such
+        ``shape`` and ``symmetric`` combination in this dimension, or the
+        image is too large for the core.
 
     Examples
     --------
@@ -330,8 +393,6 @@ def parallel_skeleton(
     return _core._parallel_skeleton(binary, _SHAPES[shape], bool(symmetric), steps, inhibit)
 
 
-
-
 def _prepare_classic(image: ArrayLike) -> np.ndarray:
     """The checks of pink26 for the classic thinnings; a C-contiguous bool array."""
     array = np.asarray(image)
@@ -347,7 +408,7 @@ def _prepare_classic(image: ArrayLike) -> np.ndarray:
     return array
 
 
-def zhang_wang_thinning(image: ArrayLike, max_steps: int | None = None) -> np.ndarray:
+def zhang_wang_thinning(image: ArrayLike, max_steps: int | None = None) -> NDArray[np.bool_]:
     """Thin a 2D binary image with the Zhang-Wang parallel algorithm.
 
     In each step, every object pixel that has 2 to 6 object neighbours (among
@@ -421,7 +482,7 @@ def zhang_wang_thinning(image: ArrayLike, max_steps: int | None = None) -> np.nd
 
 def guo_hall_thinning(
     image: ArrayLike, variant: int = 1, max_steps: int | None = None
-) -> np.ndarray:
+) -> NDArray[np.bool_]:
     """Thin a 2D binary image with the Guo-Hall parallel algorithm.
 
     In each step, every object pixel on the border of the object (it has a

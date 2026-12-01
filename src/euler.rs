@@ -61,9 +61,18 @@ pub(crate) fn euler_padded(padded: &Padded, adjacency: Adjacency) -> i64 {
         .sum()
 }
 
+/// Contribution of each window of 2^d points to the Euler characteristic,
+/// built once per dimension (2 to 4) and adjacency: the 4D table has 65 536
+/// entries and took about 4 ms to build on every call.
+fn window_table(dim: usize, adjacency: Adjacency) -> &'static [i64] {
+    static TABLES: [std::sync::OnceLock<Vec<i64>>; 6] = [const { std::sync::OnceLock::new() }; 6];
+    let k = (dim - 2) * 2 + usize::from(adjacency == Adjacency::Small);
+    TABLES[k].get_or_init(|| build_window_table(dim, adjacency))
+}
+
 /// Contribution of each window of 2^d points (bit e: corner e, whose bit i
 /// says +1 along axis i) to the Euler characteristic.
-fn window_table(dim: usize, adjacency: Adjacency) -> Vec<i64> {
+fn build_window_table(dim: usize, adjacency: Adjacency) -> Vec<i64> {
     let corners = 1usize << dim;
     (0..1usize << corners)
         .map(|window| {
@@ -234,7 +243,11 @@ mod tests {
                         .all(|&o| padded.data[(x as isize + o) as usize])
                 })
                 .count() as i64;
-            euler += if axes.len() % 2 == 0 { cells } else { -cells };
+            euler += if axes.len().is_multiple_of(2) {
+                cells
+            } else {
+                -cells
+            };
         }
         euler
     }

@@ -29,7 +29,7 @@ The correspondences:
 The names inherited from Pink are kept (for example `inhibit`, not
 `keep`). The connectivity is mandatory, as in pink26. One difference in
 the messages: a Guo-Hall `variant` outside the C `int` raises a
-`TypeError` in both libraries, but pink26's message is the one of its
+`TypeError` in both libraries, but pink26's message is that of its
 binding library (nanobind).
 
 ## Same results
@@ -63,8 +63,8 @@ the distance map are written from the articles. See
 - All 256 2D and all $2^{26}$ 3D configurations: the simplicity test of
   Couprie and Bertrand agrees with the topological numbers, for both
   connectivities (`cargo test --release -- --ignored all_3d`).
-- Python tests against independent references: the NumPy test of
-  recipe-157 of the guide, SciPy labelling,
+- Python tests against independent references: a NumPy computation of
+  the topological numbers, SciPy labelling,
   `skimage.measure.euler_number`.
 - `tests/python/test_oracle_pink26.py` and the other `test_oracle_*.py`
   files: every function of the API is compared point by point with

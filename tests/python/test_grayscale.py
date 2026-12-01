@@ -4,10 +4,9 @@
 
 import doctest
 
+import digitopo
 import numpy as np
 import pytest
-
-import digitopo
 from digitopo import grayscale
 
 FUNCTIONS = [

@@ -6,8 +6,9 @@ build-backend = "maturin"
 name = "digitopo"
 # The version is the one of Cargo.toml.
 dynamic = ["version"]
-description = "Digital topology operators (simple points, homotopic thinning) in 2D, 3D and 4D, in Rust"
+description = "Digital topology for Python, in Rust: simple points, homotopic thinnings, skeletons, topological watershed, Euler characteristic and skeleton measurements"
 readme = "README.md"
+authors = [{ name = "Alain Lebret" }]
 requires-python = ">=3.11"
 dependencies = ["numpy>=1.24"]
 license = "CECILL-2.1"
@@ -29,6 +30,13 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Image Processing",
 ]
 
+[project.urls]
+Homepage = "https://alainlebret.github.io/digitopo/"
+Documentation = "https://alainlebret.github.io/digitopo/"
+Source = "https://github.com/alainlebret/digitopo"
+Issues = "https://github.com/alainlebret/digitopo/issues"
+Changelog = "https://github.com/alainlebret/digitopo/blob/main/CHANGELOG.md"
+
 [project.optional-dependencies]
 test = ["pytest", "hypothesis", "scipy", "scikit-image"]
 docs = [
@@ -46,6 +54,33 @@ docs = [
 python-source = "python"
 module-name = "digitopo._core"
 features = ["python"]
+# The source distribution holds what the build and the tests need: not the
+# documentation site, the CI workflows or the benchmarks.
+exclude = [
+    { path = ".github/**/*", format = "sdist" },
+    { path = "docs/**/*", format = "sdist" },
+    { path = "mkdocs.yml", format = "sdist" },
+    { path = "benches/**/*", format = "sdist" },
+    { path = ".gitignore", format = "sdist" },
+]
+
+[tool.ruff]
+line-length = 100
+extend-exclude = ["fuzz", "verify", "target"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "I", "UP", "SIM", "RUF"]
+# The order of __all__ is the order of the documentation, not alphabetical.
+ignore = ["RUF022"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests and documentation scripts: long data lines and terse loops are fine.
+"tests/**" = ["B905", "E501", "RUF005", "RUF046", "RUF059"]
+"docs/**" = ["B905", "E501", "RUF005", "RUF046", "RUF059"]
+
+[tool.mypy]
+strict = true
+files = ["python/digitopo"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests/python"]

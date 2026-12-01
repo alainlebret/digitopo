@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: CECILL-2.1
 // Copyright (c) 2026 Alain Lebret. Distributed under the CeCILL v2.1 licence (see LICENSE).
+// Portions Copyright ESIEE (2009): from Pink (Michel Couprie, Gilles Bertrand), through pink26.
 
 //! Topological watershed of grey-level images (2D and 3D).
 //!
@@ -222,11 +223,11 @@ impl Tree {
                 }
                 let mut e = d;
                 while e != c && self.nbsons[e] != -2 {
-                    if self.father[e] as usize == c {
-                        if let Some(k) = self.sons[c].iter().position(|&s| s as usize == e) {
-                            self.sons[c].remove(k);
-                            self.nbsons[c] -= 1;
-                        }
+                    if self.father[e] as usize == c
+                        && let Some(k) = self.sons[c].iter().position(|&s| s as usize == e)
+                    {
+                        self.sons[c].remove(k);
+                        self.nbsons[c] -= 1;
                     }
                     moved[e] = c as u32;
                     self.nbsons[e] = -2;
@@ -454,7 +455,7 @@ pub fn watershed_basins(
 /// markers (two touching markers would form one minimum). Each basin gets
 /// the label of its markers, the lines 0; then a line point whose labelled
 /// neighbours all share one label gets it, unless two labels would touch
-/// (see [`merge_lines`]). Errors: no marker, or a label whose points all
+/// (see `merge_lines`). Errors: no marker, or a label whose points all
 /// touch other labels.
 pub fn watershed_labels(
     image: &[u8],

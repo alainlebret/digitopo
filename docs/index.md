@@ -22,32 +22,31 @@ It provides:
   pruning of short spurs;
 - a topological evaluation of a segmentation: topology errors and clDice.
 
-The public API is the one of pink26, the C11 and Python update of Pink, the
+The public API is that of pink26, the C11 and Python update of Pink, the
 image processing library of Michel Couprie and Gilles Bertrand. The results
 are identical to those of pink26 point by point (see
-[Correspondence with pink26](pink26.md)). The modules `measure` and
-`evaluation` are additions of digitopo.
+[Correspondence with pink26](pink26.md)). The modules `measure`,
+`evaluation` and `interop`, and `watershed.watershed_labels`, are additions
+of digitopo.
 
-Version 0.0.1. The status of each part of the API is given in
-[Design of the API](API.md); the changes are listed in the
-[changelog](changelog.md).
+The changes are listed in the [changelog](changelog.md).
 
 ## Installation
 
 digitopo needs Python 3.11 or later and NumPy 1.24 or later.
 
-Once digitopo is published on PyPI, install it with:
+Install it from PyPI (wheels for Linux, macOS and Windows):
 
 ```bash
 pip install digitopo
 ```
 
-Until then, install it from the source. You need a Rust toolchain
-(1.85 or later, from [rustup.rs](https://rustup.rs)); pip builds the
-extension with maturin:
+To install it from the source, you need a Rust toolchain (1.88 or later,
+from [rustup.rs](https://rustup.rs)); pip builds the extension with
+maturin:
 
 ```bash
-git clone <repository URL> digitopo
+git clone https://github.com/alainlebret/digitopo.git
 cd digitopo
 pip install .            # or: pip install ".[test]" to run the tests
 ```

@@ -14,7 +14,7 @@
 //!   ([`order::pink`]), which decide the results of the operators ported
 //!   from Pink. One list, many uses: index offsets ([`Grid::offsets`]),
 //!   bits of a configuration ([`cube_bit`]), bounded neighbours of a grid
-//!   without frame ([`Grid::neighbour`]).
+//!   without frame (`Grid::neighbour`).
 //! * [`Padded`]: a binary image on a grid with a frame of one point of
 //!   background: every point of the original image has its full
 //!   neighbourhood, so no bound test is needed.
@@ -93,7 +93,7 @@ pub(crate) mod order {
     }
 }
 
-/// Bit of direction `d` in a configuration of dimension `dim` (see [`order::cube`]).
+/// Bit of direction `d` in a configuration of dimension `dim` (see `order::cube`).
 pub fn cube_bit(dim: usize, d: Direction) -> u32 {
     let [p, r, c] = d;
     let (code, centre) = if dim == 2 {

@@ -42,7 +42,7 @@ inside would be connected to the outside, through the corners. If both used
 
 So digitopo uses a **connectivity pair**: (8, 4) or (4, 8) in 2D, (26, 6)
 or (6, 26) in 3D, the first number for the object and the second for the
-background. The argument `connectivity` is the one of the object, and it is
+background. The argument `connectivity` is that of the object, and it is
 mandatory. 18 is refused for the binary functions.
 
 !!! note "scikit-image"

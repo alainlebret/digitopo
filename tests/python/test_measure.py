@@ -2,7 +2,6 @@
 
 import numpy as np
 import pytest
-
 from conftest import blobs
 from digitopo import skeleton, topology
 from digitopo.measure import BranchKind, branches, prune

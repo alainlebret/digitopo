@@ -2,9 +2,8 @@
 
 import numpy as np
 import pytest
-from scipy import ndimage as ndi
-
 from digitopo import watershed
+from scipy import ndimage as ndi
 
 CASES = [((32, 40), 4), ((32, 40), 8), ((10, 12, 14), 6), ((10, 12, 14), 26)]
 

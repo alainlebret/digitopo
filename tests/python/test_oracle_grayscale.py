@@ -2,12 +2,11 @@
 # Copyright (c) 2026 Alain Lebret. Distributed under the CeCILL v2.1 licence (see LICENSE).
 """Point-by-point comparison of digitopo.grayscale with pink26. Skipped without pink26."""
 
+import digitopo
 import numpy as np
 import pytest
-from scipy import ndimage as ndi
-
-import digitopo
 from digitopo import grayscale
+from scipy import ndimage as ndi
 
 pink26 = pytest.importorskip("pink26")
 
@@ -123,7 +122,7 @@ def raised(function, *args, **kwargs):
     """Type of the exception raised by function, and its message."""
     try:
         function(*args, **kwargs)
-    except Exception as error:  # noqa: BLE001
+    except Exception as error:
         kind = type(error)
         if kind is digitopo.DigitopoError or kind is pink26.Pink26Error:
             kind = "unsupported"

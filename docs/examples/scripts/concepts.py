@@ -9,9 +9,8 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.patches import Rectangle
-
 from digitopo import grayscale, skeleton, topology, watershed
+from matplotlib.patches import Rectangle
 
 FIGURES = Path(__file__).resolve().parents[2] / "figures"
 GREY = (0.85, 0.85, 0.85)

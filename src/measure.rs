@@ -18,7 +18,7 @@
 //! A hole may be surrounded by junction points only (a one-pixel hole in a
 //! noisy skeleton). Each such hole gives an INTERNAL branch from the
 //! junction to itself: the closed path round the hole, through the points
-//! of the junction ([`Graph::junction_loops`]). The branches then keep the
+//! of the junction (`Graph::junction_loops`). The branches then keep the
 //! cycles of the skeleton: as many independent loops as holes (tunnels in
 //! 3D). A component made of junction points only and without hole (a 2 x 2
 //! block, or the surface left round a cavity) has no branch; it is counted
@@ -26,12 +26,12 @@
 //! between the centres of its successive points, in the units of `spacing`.
 //!
 //! Data structures:
-//! * the skeleton on the padded grid ([`Padded`]), so that every point has
+//! * the skeleton on the padded grid (`Padded`), so that every point has
 //!   its full neighbourhood and no bound test is needed;
 //! * the directions as parallel tables (index offset, physical length, and
 //!   the other points of the box the step spans), so that a step taken
 //!   during the tracing knows its length, and the links follow the
-//!   m-adjacency (see [`linked`]);
+//!   m-adjacency (see `linked`);
 //! * one byte per point of the padded grid: its degree (number of skeleton
 //!   neighbours, at most 26) in the low bits and two state bits (skeleton,
 //!   already in a branch);
@@ -238,11 +238,11 @@ impl Graph {
         let mut edge_of: HashMap<(usize, usize), usize> = HashMap::new();
         for (i, &x) in points.iter().enumerate() {
             for (y, d) in self.neighbours(x) {
-                if let Some(&j) = index.get(&y) {
-                    if i < j {
-                        edge_of.insert((i, j), edges.len());
-                        edges.push((i, j, self.lengths[d]));
-                    }
+                if let Some(&j) = index.get(&y)
+                    && i < j
+                {
+                    edge_of.insert((i, j), edges.len());
+                    edges.push((i, j, self.lengths[d]));
                 }
             }
         }
@@ -392,11 +392,11 @@ impl Graph {
             while let Some(x) = stack.pop() {
                 let next_points: Vec<usize> = self.neighbours(x).map(|(y, _)| y).collect();
                 for y in next_points {
-                    if let Ok(j) = self.junction_points.binary_search(&y) {
-                        if self.junction_ids[j] == NONE {
-                            self.junction_ids[j] = next;
-                            stack.push(y);
-                        }
+                    if let Ok(j) = self.junction_points.binary_search(&y)
+                        && self.junction_ids[j] == NONE
+                    {
+                        self.junction_ids[j] = next;
+                        stack.push(y);
                     }
                 }
             }

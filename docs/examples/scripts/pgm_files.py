@@ -9,10 +9,9 @@ from pathlib import Path
 import matplotlib
 
 matplotlib.use("Agg")
+import digitopo
 import matplotlib.pyplot as plt
 import numpy as np
-
-import digitopo
 from digitopo import distance, skeleton
 
 FIGURES = Path(__file__).resolve().parents[2] / "figures"
@@ -33,7 +32,7 @@ for name, image in images.items():
     digitopo.io.write(folder / name, image)
     back = digitopo.io.read(folder / name)
     header = (folder / name).read_bytes()[:2].decode("ascii")
-    print(f"{name:13s} {str(image.dtype):8s} -> {header} -> {str(back.dtype):8s} "
+    print(f"{name:13s} {image.dtype!s:8s} -> {header} -> {back.dtype!s:8s} "
           f"shape {back.shape}, size {(folder / name).stat().st_size} bytes")
 # --8<-- [end:write]
 

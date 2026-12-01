@@ -10,10 +10,9 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
+from digitopo import evaluation, topology
 from scipy import ndimage as ndi
 from skimage.draw import line
-
-from digitopo import evaluation, topology
 
 FIGURES = Path(__file__).resolve().parents[2] / "figures"
 TEXT = "#222222"

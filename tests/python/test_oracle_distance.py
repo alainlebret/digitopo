@@ -2,10 +2,9 @@
 # Copyright (c) 2026 Alain Lebret. Distributed under the CeCILL v2.1 licence (see LICENSE).
 """Point-by-point comparison of digitopo.distance with pink26. Skipped without pink26."""
 
+import digitopo
 import numpy as np
 import pytest
-
-import digitopo
 from conftest import blobs, noise
 from digitopo import distance
 
@@ -81,7 +80,7 @@ def outcome(function, *args):
         result = function(*args)
     except (pink26.Pink26Error, digitopo.DigitopoError) as error:
         return ("DigitopoError", str(error))
-    except Exception as error:  # noqa: BLE001 - the type is what is compared
+    except Exception as error:
         return (type(error).__name__, str(error))
     return ("result", result.tobytes())
 
@@ -110,5 +109,5 @@ def test_errors_match_pink26(image, kind):
 
 
 def test_every_kind_is_known():
-    assert ALL_KINDS == sorted(pink26.distance._KINDS)
+    assert sorted(pink26.distance._KINDS) == ALL_KINDS
     assert distance._KINDS == pink26.distance._KINDS

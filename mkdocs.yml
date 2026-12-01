@@ -6,6 +6,10 @@
 # pymdownx.snippets, so the code shown is the code that made the figures.
 site_name: digitopo
 site_description: Digital topology operators for binary and grey-level images, in Rust with a NumPy interface
+site_url: https://alainlebret.github.io/digitopo/
+repo_url: https://github.com/alainlebret/digitopo
+repo_name: alainlebret/digitopo
+site_author: Alain Lebret
 copyright: digitopo is distributed under the CeCILL v2.1 licence. Based on the work of Gilles Bertrand and Michel Couprie and on Pink.
 
 theme:
@@ -61,9 +65,10 @@ nav:
       - digitopo.measure: api/measure.md
       - digitopo.interop: api/interop.md
   - Correspondence with pink26: pink26.md
-  - Design of the API: API.md
-  - Releasing: RELEASING.md
   - Changelog: changelog.md
+  - For maintainers:
+      - Design of the API: API.md
+      - Releasing: RELEASING.md
 
 plugins:
   - search

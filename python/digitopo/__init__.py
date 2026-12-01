@@ -43,6 +43,7 @@ from digitopo.interop import connectivity, skimage_connectivity
 
 __all__ = [
     "DigitopoError",
+    "__version__",
     "connectivity",
     "distance",
     "evaluation",

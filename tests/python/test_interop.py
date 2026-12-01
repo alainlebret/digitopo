@@ -39,7 +39,7 @@ def test_connectivity_table():
     ],
 )
 def test_connectivity_refuses_undefined_values(call):
-    with pytest.raises(DigitopoError):
+    with pytest.raises(ValueError):
         call()
 
 
@@ -90,7 +90,7 @@ def test_as_uint8_bool_and_integers():
     ],
 )
 def test_as_uint8_refuses_what_it_would_clip(image):
-    with pytest.raises(DigitopoError):
+    with pytest.raises(ValueError):
         interop.as_uint8(image)
 
 
@@ -257,8 +257,8 @@ def test_watershed_labels_contacts_depend_on_the_connectivity():
     [
         (np.zeros((4, 4), dtype=bool), TypeError),
         (np.zeros((4, 4), dtype=np.float64), TypeError),
-        (np.zeros((4, 4), dtype=np.int32), DigitopoError),
-        (np.full((4, 4), -1, dtype=np.int32), DigitopoError),
+        (np.zeros((4, 4), dtype=np.int32), ValueError),
+        (np.full((4, 4), -1, dtype=np.int32), ValueError),
         (np.ones((3, 4), dtype=np.int32), ValueError),
     ],
 )

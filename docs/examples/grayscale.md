@@ -31,7 +31,7 @@ The noise makes 43 regional minima, much more than the nine cells.
     For the grey-level operators, `connectivity` is the connectivity of the
     **minima** (the dark regions), as in Pink. The sections (the bright
     regions) use the complementary connectivity. This is not the
-    convention of the binary functions, where `connectivity` is the one of
+    convention of the binary functions, where `connectivity` is that of
     the object. The minima are therefore counted here with 4-connectivity
     (`connectivity=1` in scikit-image).
 

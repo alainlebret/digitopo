@@ -5,10 +5,9 @@
 Skipped without pink26.
 """
 
+import digitopo
 import numpy as np
 import pytest
-
-import digitopo
 from conftest import blobs, noise
 from digitopo import skeleton
 
@@ -68,7 +67,7 @@ def outcome(function, *args):
         result = function(*args)
     except (pink26.Pink26Error, digitopo.DigitopoError) as error:
         return ("DigitopoError", str(error))
-    except Exception as error:  # noqa: BLE001 - the type is what is compared
+    except Exception as error:
         return (type(error).__name__, str(error))
     return ("result", result.tobytes())
 

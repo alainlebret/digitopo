@@ -10,11 +10,10 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
+from digitopo import grayscale
 from scipy import ndimage as ndi
 from skimage import measure as skmeasure
 from skimage import morphology
-
-from digitopo import grayscale
 
 FIGURES = Path(__file__).resolve().parents[2] / "figures"
 TEXT = "#222222"

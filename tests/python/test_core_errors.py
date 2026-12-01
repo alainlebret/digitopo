@@ -6,7 +6,6 @@ private bindings directly, to check the second line of defence.
 
 import numpy as np
 import pytest
-
 from digitopo import DigitopoError, _core
 
 FLAT5D = np.zeros((2, 2, 2, 2, 2), dtype=bool)

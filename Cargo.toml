@@ -1,11 +1,18 @@
 [package]
 name = "digitopo"
-version = "0.0.1"
+version = "0.1.0"
 edition = "2024"
-rust-version = "1.85"
-description = "Digital topology operators (simple points, homotopic thinning) in 2D, 3D and 4D"
+# let-chains (`if let ... && let ...`) need Rust 1.88.
+rust-version = "1.88"
+description = "Digital topology operators (simple points, homotopic thinnings, skeletons, topological watershed) in 2D and 3D"
 license = "CECILL-2.1"
 readme = "README.md"
+authors = ["Alain Lebret"]
+repository = "https://github.com/alainlebret/digitopo"
+homepage = "https://alainlebret.github.io/digitopo/"
+# Published on PyPI only for now; the Rust API is not yet stable enough for
+# crates.io (planned for 0.2.0).
+publish = false
 
 [lib]
 name = "digitopo"

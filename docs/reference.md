@@ -24,7 +24,19 @@ Conventions shared by all the modules (see [Design of the API](API.md)):
 - `connectivity` has no default (see
   [digitopo with scikit-image](examples/scikit-image.md) for the
   conversion);
-- no function modifies its input.
+- for the grey-level operators and the topological watershed,
+  `connectivity` is that of the minima, that is of the background of a
+  0/255 image: 4 thins the object as an 8-connected one (see
+  [Concepts](concepts.md));
+- no function modifies its input;
+- errors, as in pink26: `TypeError` for a wrong dtype or a non-integer
+  argument; `ValueError` for an invalid value (dimension, shape, empty axis,
+  a connectivity that does not exist in the dimension, a value out of
+  range); `digitopo.DigitopoError`, a subclass of `ValueError`, for an input
+  that is valid in principle but that digitopo cannot process (connectivity
+  18 where an operator does not handle it, a variant that Pink does not
+  provide, an image too large for the core, a distance that overflows, a
+  malformed file).
 
 ::: digitopo
     options:

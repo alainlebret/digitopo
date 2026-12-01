@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: CECILL-2.1
 // Copyright (c) 2026 Alain Lebret. Distributed under the CeCILL v2.1 licence (see LICENSE).
+// Portions Copyright ESIEE (2009): from Pink (Michel Couprie, Gilles Bertrand), through pink26.
 
 //! Sequential homotopic skeletons guided by a priority (2D and 3D).
 //!
@@ -8,7 +9,7 @@
 //! pink26), so that the results are identical point by point:
 //!
 //! * the points wait in a copy of Pink's red-black tree (see
-//!   [`crate::pink_rbt`]), with the same initial capacity, so that points of
+//!   `pink_rbt`), with the same initial capacity, so that points of
 //!   equal key leave in the same order as in Pink;
 //! * the neighbours are visited in Pink's direction order (`voisin`,
 //!   `voisin6`, `voisin26` in mccodimage.c);

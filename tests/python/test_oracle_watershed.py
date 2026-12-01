@@ -2,9 +2,8 @@
 
 import numpy as np
 import pytest
-from scipy import ndimage as ndi
-
 from digitopo import watershed
+from scipy import ndimage as ndi
 
 pink26 = pytest.importorskip("pink26")
 

@@ -1,6 +1,6 @@
 # digitopo Python API
 
-Status: specification, agreed on 2026-11-26. Lots 1 to 3 are implemented in version 0.0.1 and give the same results as pink26 point by point; the API of pink26 is complete (see "API parity with pink26").
+Design record, for the maintainers. This specification was agreed on 2026-11-26; the guide it refers to is the book *Du pixel à la mesure* (Alain Lebret), whose topology recipes use digitopo, and the lots are the order of the work. Lots 1 to 3 are implemented and give the same results as pink26 point by point; the API of pink26 is complete (see "API parity with pink26").
 
 ## Principles
 
@@ -15,18 +15,16 @@ Status: specification, agreed on 2026-11-26. Lots 1 to 3 are implemented in vers
 - **`connectivity` is mandatory**, as in pink26: 4 or 8 in 2D, 6 or 26 in 3D (8 or 80 in 4D, where available). The background uses the complementary connectivity. 18 is refused. The documentation gives the scikit-image equivalents: `connectivity=1` is 4 (2D) or 6 (3D), and `connectivity=ndim` is 8 (2D) or 26 (3D).
 - **Small connectivities by duality:** a point is (4, 8)-simple (resp. (6, 26)-simple) in X if and only if it is (8, 4)-simple (resp. (26, 6)-simple) in the complement of X plus the point. The (8, 4) and (26, 6) test of Couprie and Bertrand (2009, Theorem 15) is therefore enough.
 - **`spacing`** (physical step per axis) is used by the measurements only, never by the topology.
-- **Errors:** `DigitopoError`, a subclass of `ValueError`, for a wrong dimension, dtype, shape or connectivity.
+- **Errors:** as in pink26. `TypeError` for a wrong dtype or a non-integer argument; `ValueError` for an invalid value (wrong dimension or shape, a connectivity that does not exist in the dimension, a value out of range); `DigitopoError`, a subclass of `ValueError` (pink26's `Pink26Error`), for an input that digitopo cannot process although it is valid in principle (connectivity 18 where an operator does not handle it, a variant that Pink does not provide, an image too large for the core, a distance that overflows, a malformed file).
 
 ## Types
 
 | Type | Role |
 | :--- | :--- |
-| `Connectivity = Literal[4, 8, 6, 26, 80]` | Connectivity of the object |
 | `PointType(IntEnum)` | BACKGROUND, SIMPLE, MULTIPLE, SEPARATING, ISOLATED, INTERIOR, OTHER: same codes as pink26 |
 | `PointClass3D(IntEnum)` | Types A to I of Malandain, Bertrand and Ayache (1993), same codes as pink26 |
 | `Topology(NamedTuple)` | `objects`, `holes` (holes in 2D, tunnels in 3D), `cavities` (0 in 2D), `euler` |
-| `SkeletonShape = Literal["ultimate", "curvilinear", "surface"]` | Shape of a parallel skeleton |
-| `DigitopoError(ValueError)` | Rejected input |
+| `DigitopoError(ValueError)` | Input that digitopo cannot process (see Errors above) |
 
 ## Lot 1: recipes already in the guide
 

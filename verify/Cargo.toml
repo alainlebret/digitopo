@@ -6,7 +6,7 @@
 name = "digitopo-verify"
 version = "0.0.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.88"
 license = "CECILL-2.1"
 publish = false
 

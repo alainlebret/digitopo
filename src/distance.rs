@@ -269,7 +269,11 @@ fn squared_distance_padded_typed<T: Squared>(padded: &Padded) -> Result<Vec<T>> 
             |(f, out, s, t), chunk| {
                 for &(outer, inner) in chunk {
                     let start = outer * block + inner;
-                    // SAFETY: the lines of one axis are disjoint sets of indices.
+                    // SAFETY: `start + k * stride` (k < n) stays inside the
+                    // block of `outer`, so inside `values`; the lines of one
+                    // axis are disjoint sets of indices, each given to one
+                    // thread, so no index is read or written by two threads.
+                    #[allow(unsafe_code)]
                     unsafe {
                         for k in 0..n {
                             f[k] = shared.get(start + k * stride).load();
@@ -292,20 +296,22 @@ struct SharedValues<T>(*mut T);
 // SAFETY: the pointer is only used through `get`, whose callers write
 // disjoint indices from different threads (one line of the axis each), and
 // the vector it points to outlives the parallel loop that uses it.
+#[allow(unsafe_code)]
 unsafe impl<T: Send> Send for SharedValues<T> {}
 // SAFETY: as above; no index is accessed by two threads.
+#[allow(unsafe_code)]
 unsafe impl<T: Send> Sync for SharedValues<T> {}
 
 impl<T> SharedValues<T> {
     /// # Safety
     /// `i` must be in bounds and written by one thread only.
-    #[allow(clippy::mut_from_ref)]
+    #[allow(clippy::mut_from_ref, unsafe_code)]
     unsafe fn get(&self, i: usize) -> &mut T {
         unsafe { &mut *self.0.add(i) }
     }
 }
 
-/// Meijster's second phase on one line: out[x] = min_i (x - i)^2 + f[i].
+/// Meijster's second phase on one line: `out[x] = min_i (x - i)^2 + f[i]`.
 fn envelope(f: &[i64], out: &mut [i64], s: &mut [usize], t: &mut [usize]) {
     let n = f.len();
     let value = |x: usize, i: usize| (x as i64 - i as i64).pow(2) + f[i];

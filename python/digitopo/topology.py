@@ -36,7 +36,7 @@ import enum
 from typing import NamedTuple
 
 import numpy as np
-from numpy.typing import ArrayLike
+from numpy.typing import ArrayLike, NDArray
 
 from digitopo import _core
 from digitopo._checks import DigitopoError, prepare_image
@@ -113,7 +113,9 @@ class Topology(NamedTuple):
     euler: int
 
 
-def topological_numbers(image: ArrayLike, connectivity: int) -> tuple[np.ndarray, np.ndarray]:
+def topological_numbers(
+    image: ArrayLike, connectivity: int
+) -> tuple[NDArray[np.uint8], NDArray[np.uint8]]:
     """Compute the topological numbers T and T̄ of every point, object or background.
 
     T counts the pieces of the object around the point that touch it, T̄ the
@@ -140,14 +142,27 @@ def topological_numbers(image: ArrayLike, connectivity: int) -> tuple[np.ndarray
     TypeError
         If ``image`` has a floating-point dtype or ``connectivity`` is not an integer.
     ValueError
-        If ``image`` is not 2D or 3D, or ``connectivity`` does not match its
-        dimension (:class:`digitopo.DigitopoError` for 18).
+        If ``image`` is not 2D or 3D, has an empty axis, or ``connectivity`` does
+        not exist in its dimension.
+    digitopo.DigitopoError
+        If ``connectivity`` is 18, or the image is too large for the core.
+
+    Examples
+    --------
+    >>> import numpy as np, digitopo
+    >>> square = np.zeros((5, 5), dtype=bool)
+    >>> square[1:4, 1:4] = True
+    >>> t, t_bar = digitopo.topology.topological_numbers(square, 8)
+    >>> int(t[2, 2]), int(t_bar[2, 2])      # the centre: no background around it
+    (1, 0)
+    >>> int(t[1, 1]), int(t_bar[1, 1])      # a corner: one piece of each
+    (1, 1)
     """
     binary, connectivity = prepare_image(image, connectivity)
     return _core._topological_numbers(binary, connectivity)
 
 
-def simple_points(image: ArrayLike, connectivity: int) -> np.ndarray:
+def simple_points(image: ArrayLike, connectivity: int) -> NDArray[np.bool_]:
     """Find the simple points: object points whose removal keeps the topology.
 
     A point is simple when ``T = 1`` and ``T̄ = 1``. Background points are
@@ -172,14 +187,28 @@ def simple_points(image: ArrayLike, connectivity: int) -> np.ndarray:
     TypeError
         If ``image`` has a floating-point dtype or ``connectivity`` is not an integer.
     ValueError
-        If ``image`` is not 2D or 3D, or ``connectivity`` does not match its
-        dimension (:class:`digitopo.DigitopoError` for 18).
+        If ``image`` is not 2D, 3D or 4D, has an empty axis, or ``connectivity`` does
+        not exist in its dimension.
+    digitopo.DigitopoError
+        If ``connectivity`` is 18, or the image is too large for the core.
+
+    Examples
+    --------
+    >>> import numpy as np, digitopo
+    >>> square = np.zeros((5, 5), dtype=bool)
+    >>> square[1:4, 1:4] = True
+    >>> digitopo.topology.simple_points(square, 8).astype(int)
+    array([[0, 0, 0, 0, 0],
+           [0, 1, 1, 1, 0],
+           [0, 1, 0, 1, 0],
+           [0, 1, 1, 1, 0],
+           [0, 0, 0, 0, 0]])
     """
     binary, connectivity = prepare_image(image, connectivity, dims=(2, 3, 4))
     return _core._simple_points(binary, connectivity)
 
 
-def point_types(image: ArrayLike, connectivity: int) -> np.ndarray:
+def point_types(image: ArrayLike, connectivity: int) -> NDArray[np.uint8]:
     """Classify every point with the codes of :class:`PointType`.
 
     Parameters
@@ -203,14 +232,26 @@ def point_types(image: ArrayLike, connectivity: int) -> np.ndarray:
     TypeError
         If ``image`` has a floating-point dtype or ``connectivity`` is not an integer.
     ValueError
-        If ``image`` is not 2D or 3D, or ``connectivity`` does not match its
-        dimension (:class:`digitopo.DigitopoError` for 18).
+        If ``image`` is not 2D or 3D, has an empty axis, or ``connectivity`` does
+        not exist in its dimension.
+    digitopo.DigitopoError
+        If ``connectivity`` is 18, or the image is too large for the core.
+
+    Examples
+    --------
+    >>> import numpy as np, digitopo
+    >>> square = np.zeros((5, 5), dtype=bool)
+    >>> square[1:4, 1:4] = True
+    >>> types = digitopo.topology.point_types(square, 8)
+    >>> PointType = digitopo.topology.PointType
+    >>> PointType(types[2, 2]).name, PointType(types[1, 1]).name
+    ('INTERIOR', 'SIMPLE')
     """
     binary, connectivity = prepare_image(image, connectivity)
     return _core._point_types(binary, connectivity)
 
 
-def point_classes_3d(image: ArrayLike, connectivity: int) -> np.ndarray:
+def point_classes_3d(image: ArrayLike, connectivity: int) -> NDArray[np.uint8]:
     """Classify every point of a 3D image with the codes of :class:`PointClass3D`.
 
     Parameters
@@ -230,8 +271,19 @@ def point_classes_3d(image: ArrayLike, connectivity: int) -> np.ndarray:
     TypeError
         If ``image`` has a floating-point dtype or ``connectivity`` is not an integer.
     ValueError
-        If ``image`` is not 2D or 3D, or ``connectivity`` does not match its
-        dimension (:class:`digitopo.DigitopoError` for 18).
+        If ``image`` is not 3D or has an empty axis.
+    digitopo.DigitopoError
+        If ``connectivity`` is not 26 (point classes are defined for 26 only),
+        or the image is too large for the core.
+
+    Examples
+    --------
+    >>> import numpy as np, digitopo
+    >>> plate = np.zeros((5, 5, 5), dtype=bool)
+    >>> plate[2, 1:4, 1:4] = True
+    >>> classes = digitopo.topology.point_classes_3d(plate, 26)
+    >>> digitopo.topology.PointClass3D(classes[2, 2, 2]).name
+    'SURFACE'
     """
     binary, connectivity = prepare_image(image, connectivity, dims=(3,))
     if connectivity != 26:
@@ -239,7 +291,7 @@ def point_classes_3d(image: ArrayLike, connectivity: int) -> np.ndarray:
     return _core._point_classes_3d(binary)
 
 
-def end_points(image: ArrayLike, connectivity: int) -> np.ndarray:
+def end_points(image: ArrayLike, connectivity: int) -> NDArray[np.bool_]:
     """Find the end points: object points with exactly 1 object neighbour.
 
     Meaningful on a thin object such as a skeleton.
@@ -265,14 +317,26 @@ def end_points(image: ArrayLike, connectivity: int) -> np.ndarray:
     TypeError
         If ``image`` has a floating-point dtype or ``connectivity`` is not an integer.
     ValueError
-        If ``image`` is not 2D or 3D, or ``connectivity`` does not match its
-        dimension (:class:`digitopo.DigitopoError` for 18).
+        If ``image`` is not 2D or 3D, has an empty axis, or ``connectivity`` does
+        not exist in its dimension.
+    digitopo.DigitopoError
+        If ``connectivity`` is 18, or the image is too large for the core.
+
+    Examples
+    --------
+    >>> import numpy as np, digitopo
+    >>> y = np.zeros((7, 7), dtype=bool)          # a "Y" with three arms
+    >>> y[3, 3] = True
+    >>> for k in (1, 2, 3):
+    ...     y[3 + k, 3] = y[3 - k, 3 - k] = y[3 - k, 3 + k] = True
+    >>> np.argwhere(digitopo.topology.end_points(y, 8)).tolist()
+    [[0, 0], [0, 6], [6, 3]]
     """
     binary, connectivity = prepare_image(image, connectivity)
     return _core._end_points(binary, connectivity)
 
 
-def curve_points(image: ArrayLike, connectivity: int) -> np.ndarray:
+def curve_points(image: ArrayLike, connectivity: int) -> NDArray[np.bool_]:
     """Find the curve points: ``T = 2`` and exactly 2 object neighbours.
 
     Parameters
@@ -296,14 +360,25 @@ def curve_points(image: ArrayLike, connectivity: int) -> np.ndarray:
     TypeError
         If ``image`` has a floating-point dtype or ``connectivity`` is not an integer.
     ValueError
-        If ``image`` is not 2D or 3D, or ``connectivity`` does not match its
-        dimension (:class:`digitopo.DigitopoError` for 18).
+        If ``image`` is not 2D or 3D, has an empty axis, or ``connectivity`` does
+        not exist in its dimension.
+    digitopo.DigitopoError
+        If ``connectivity`` is 18, or the image is too large for the core.
+
+    Examples
+    --------
+    >>> import numpy as np, digitopo
+    >>> curve = np.zeros((7, 7), dtype=bool)      # a closed curve, one point thick
+    >>> for p in [(1, 3), (2, 2), (2, 4), (3, 1), (3, 5), (4, 2), (4, 4), (5, 3)]:
+    ...     curve[p] = True
+    >>> int(digitopo.topology.curve_points(curve, 8).sum()), int(curve.sum())
+    (8, 8)
     """
     binary, connectivity = prepare_image(image, connectivity)
     return _core._curve_points(binary, connectivity)
 
 
-def junction_points(image: ArrayLike, connectivity: int) -> np.ndarray:
+def junction_points(image: ArrayLike, connectivity: int) -> NDArray[np.bool_]:
     """Find the junction points: object points with at least 3 object neighbours.
 
     Meaningful on a thin skeleton: on a thick object nearly every point counts.
@@ -329,8 +404,20 @@ def junction_points(image: ArrayLike, connectivity: int) -> np.ndarray:
     TypeError
         If ``image`` has a floating-point dtype or ``connectivity`` is not an integer.
     ValueError
-        If ``image`` is not 2D or 3D, or ``connectivity`` does not match its
-        dimension (:class:`digitopo.DigitopoError` for 18).
+        If ``image`` is not 2D or 3D, has an empty axis, or ``connectivity`` does
+        not exist in its dimension.
+    digitopo.DigitopoError
+        If ``connectivity`` is 18, or the image is too large for the core.
+
+    Examples
+    --------
+    >>> import numpy as np, digitopo
+    >>> y = np.zeros((7, 7), dtype=bool)          # a "Y" with three arms
+    >>> y[3, 3] = True
+    >>> for k in (1, 2, 3):
+    ...     y[3 + k, 3] = y[3 - k, 3 - k] = y[3 - k, 3 + k] = True
+    >>> np.argwhere(digitopo.topology.junction_points(y, 8)).tolist()
+    [[3, 3]]
     """
     binary, connectivity = prepare_image(image, connectivity)
     return _core._junction_points(binary, connectivity)
@@ -363,8 +450,19 @@ def euler_characteristic(image: ArrayLike, connectivity: int) -> int:
     TypeError
         If ``image`` has a floating-point dtype or ``connectivity`` is not an integer.
     ValueError
-        If ``image`` is not 2D or 3D, or ``connectivity`` does not match its
-        dimension (:class:`digitopo.DigitopoError` for 18).
+        If ``image`` is not 2D or 3D, has an empty axis, or ``connectivity`` does
+        not exist in its dimension.
+    digitopo.DigitopoError
+        If ``connectivity`` is 18, or the image is too large for the core.
+
+    Examples
+    --------
+    >>> import numpy as np, digitopo
+    >>> curve = np.zeros((7, 7), dtype=bool)      # a closed curve, one point thick
+    >>> for p in [(1, 3), (2, 2), (2, 4), (3, 1), (3, 5), (4, 2), (4, 4), (5, 3)]:
+    ...     curve[p] = True
+    >>> digitopo.topology.euler_characteristic(curve, 8)   # 1 object - 1 hole
+    0
     """
     binary, connectivity = prepare_image(image, connectivity)
     return int(_core._euler_characteristic(binary, connectivity))
@@ -397,8 +495,10 @@ def topology(image: ArrayLike, connectivity: int) -> Topology:
     TypeError
         If ``image`` has a floating-point dtype or ``connectivity`` is not an integer.
     ValueError
-        If ``image`` is not 2D or 3D, or ``connectivity`` does not match its
-        dimension (:class:`digitopo.DigitopoError` for 18).
+        If ``image`` is not 2D or 3D, has an empty axis, or ``connectivity`` does
+        not exist in its dimension.
+    digitopo.DigitopoError
+        If ``connectivity`` is 18, or the image is too large for the core.
 
     Examples
     --------

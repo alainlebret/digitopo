@@ -7,11 +7,20 @@ from __future__ import annotations
 import operator
 
 import numpy as np
-from numpy.typing import ArrayLike
+from numpy.typing import ArrayLike, NDArray
 
 
 class DigitopoError(ValueError):
-    """An argument that digitopo does not support (for example connectivity 18)."""
+    """An input that digitopo cannot process, although it is valid in principle.
+
+    The rule of pink26's ``Pink26Error``: connectivity 18 where an operator
+    does not handle it, a variant that Pink does not provide, an image too
+    large for the core, a distance that overflows, a malformed file. An
+    invalid value (a connectivity that does not exist in the dimension, a
+    negative label, a value out of range) raises a plain ``ValueError``.
+    ``DigitopoError`` derives from ``ValueError``, so ``except ValueError``
+    catches both.
+    """
 
 
 _CONNECTIVITIES = {2: (4, 8), 3: (6, 26), 4: (8, 80)}
@@ -55,7 +64,9 @@ def prepare_max_steps(max_steps: int | None) -> int:
     return value
 
 
-def prepare_image(image: ArrayLike, connectivity: int, dims=(2, 3)) -> tuple[np.ndarray, int]:
+def prepare_image(
+    image: ArrayLike, connectivity: int, dims: tuple[int, ...] = (2, 3)
+) -> tuple[NDArray[np.bool_], int]:
     """Return a C-contiguous bool array and the connectivity as an int."""
     array = np.asarray(image)
     if array.dtype.kind not in "biu":
@@ -77,7 +88,7 @@ def prepare_image(image: ArrayLike, connectivity: int, dims=(2, 3)) -> tuple[np.
         raise DigitopoError("connectivity 18 is not supported: use 6 or 26")
     if connectivity not in _CONNECTIVITIES[array.ndim]:
         allowed = " or ".join(map(str, _CONNECTIVITIES[array.ndim]))
-        raise DigitopoError(
+        raise ValueError(
             f"connectivity {connectivity} is not defined for a {array.ndim}D image: use {allowed}"
         )
     return np.ascontiguousarray(array != 0), connectivity

@@ -2,10 +2,9 @@
 
 import numpy as np
 import pytest
-from scipy import ndimage as ndi
-
 from conftest import blobs
 from digitopo import evaluation, topology
+from scipy import ndimage as ndi
 
 
 def vessel_2d():

@@ -16,13 +16,14 @@ from __future__ import annotations
 import os
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 from digitopo import _core
 
 __all__ = ["read", "write"]
 
 
-def read(path: str | os.PathLike) -> np.ndarray:
+def read(path: str | os.PathLike[str]) -> np.ndarray:
     """Read a Pink PGM file into a NumPy array.
 
     Parameters
@@ -35,7 +36,7 @@ def read(path: str | os.PathLike) -> np.ndarray:
     numpy.ndarray
         A new array owned by the caller, with dtype ``uint8``, ``int32``,
         ``float32`` or ``float64``. Shape is ``(rows, columns)`` for a 2D image
-        and ``(depth, rows, columns)`` for a 3D image. The array is the one
+        and ``(depth, rows, columns)`` for a 3D image. The array is the one that
         ``pink26.io.read`` returns.
 
     Raises
@@ -46,14 +47,20 @@ def read(path: str | os.PathLike) -> np.ndarray:
     digitopo.DigitopoError
         If the content is malformed, truncated or unsupported (for example
         16-bit pixels).
+    UnicodeDecodeError
+        If the header holds bytes that are not text, as with pink26 (the
+        file is not a PGM file).
 
     Examples
     --------
-    Write a small image in the current directory, then read it back:
+    Write a small image in a temporary folder, then read it back:
 
+    >>> import os, tempfile
     >>> import numpy as np, digitopo
-    >>> digitopo.io.write("example.pgm", np.zeros((5, 7), dtype=np.uint8))
-    >>> image = digitopo.io.read("example.pgm")
+    >>> with tempfile.TemporaryDirectory() as folder:
+    ...     path = os.path.join(folder, "example.pgm")
+    ...     digitopo.io.write(path, np.zeros((5, 7), dtype=np.uint8))
+    ...     image = digitopo.io.read(path)
     >>> image.shape, image.dtype
     ((5, 7), dtype('uint8'))
     """
@@ -62,7 +69,7 @@ def read(path: str | os.PathLike) -> np.ndarray:
     return _core._read_pink_bytes(data)
 
 
-def write(path: str | os.PathLike, image: np.ndarray) -> None:
+def write(path: str | os.PathLike[str], image: ArrayLike) -> None:
     """Write a NumPy array as a Pink PGM file.
 
     The file holds the same bytes as the one ``pink26.io.write`` writes: the
@@ -92,12 +99,16 @@ def write(path: str | os.PathLike, image: np.ndarray) -> None:
 
     Examples
     --------
-    Write an image in the current directory, then read it back:
+    Write an image in a temporary folder, then read it back:
 
+    >>> import os, tempfile
     >>> import numpy as np, digitopo
     >>> image = np.zeros((5, 7), dtype=np.uint8)
-    >>> digitopo.io.write("zeros.pgm", image)
-    >>> digitopo.io.read("zeros.pgm").shape
+    >>> with tempfile.TemporaryDirectory() as folder:
+    ...     path = os.path.join(folder, "zeros.pgm")
+    ...     digitopo.io.write(path, image)
+    ...     shape = digitopo.io.read(path).shape
+    >>> shape
     (5, 7)
     """
     image = np.asarray(image)
@@ -107,8 +118,7 @@ def write(path: str | os.PathLike, image: np.ndarray) -> None:
         image = image.astype(np.uint8) * np.uint8(255)
     elif image.dtype not in (np.uint8, np.int32, np.float32, np.float64):
         raise TypeError(
-            f"unsupported dtype {image.dtype}: "
-            "expected uint8, int32, float32, float64 or bool"
+            f"unsupported dtype {image.dtype}: expected uint8, int32, float32, float64 or bool"
         )
     data = _core._write_pink_bytes(np.ascontiguousarray(image))
     with open(os.fspath(path), "wb") as f:

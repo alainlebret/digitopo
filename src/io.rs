@@ -584,11 +584,9 @@ fn decode<T, const N: usize>(
     from_le_bytes: fn([u8; N]) -> T,
 ) -> Result<Vec<T>, PinkError> {
     let mut values = allocate(count)?;
-    values.extend(
-        data[..count * N]
-            .chunks_exact(N)
-            .map(|chunk| from_le_bytes(chunk.try_into().unwrap())),
-    );
+    // `count * N` bytes: whole chunks of N bytes, no remainder.
+    let (chunks, _) = data[..count * N].as_chunks::<N>();
+    values.extend(chunks.iter().map(|&chunk| from_le_bytes(chunk)));
     Ok(values)
 }
 

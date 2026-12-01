@@ -25,7 +25,7 @@ loss function for tubular structure segmentation", CVPR 2021, pp. 16560-16569.
 from __future__ import annotations
 
 import numpy as np
-from numpy.typing import ArrayLike
+from numpy.typing import ArrayLike, NDArray
 
 from digitopo import skeleton, topology
 from digitopo._checks import prepare_image
@@ -34,7 +34,9 @@ from digitopo.topology import Topology
 __all__ = ["topology_errors", "cl_dice"]
 
 
-def _pair(prediction: ArrayLike, reference: ArrayLike, connectivity: int):
+def _pair(
+    prediction: ArrayLike, reference: ArrayLike, connectivity: int
+) -> tuple[NDArray[np.bool_], NDArray[np.bool_], int]:
     predicted, connectivity = prepare_image(prediction, connectivity)
     expected, _ = prepare_image(reference, connectivity)
     if predicted.shape != expected.shape:
@@ -70,6 +72,18 @@ def topology_errors(prediction: ArrayLike, reference: ArrayLike, connectivity: i
     Topology
         Signed differences ``(objects, holes, cavities, euler)``.
 
+    Raises
+    ------
+    TypeError
+        If ``prediction`` or ``reference`` has a floating-point dtype, or
+        ``connectivity`` is not an integer.
+    ValueError
+        If ``prediction`` or ``reference`` is not 2D or 3D or has an empty axis,
+        their shapes differ, or ``connectivity`` does not exist in their
+        dimension.
+    digitopo.DigitopoError
+        If ``connectivity`` is 18, or the image is too large for the core.
+
     Examples
     --------
     >>> import numpy as np, digitopo
@@ -83,7 +97,7 @@ def topology_errors(prediction: ArrayLike, reference: ArrayLike, connectivity: i
     predicted, expected, connectivity = _pair(prediction, reference, connectivity)
     ours = topology.topology(predicted, connectivity)
     theirs = topology.topology(expected, connectivity)
-    return Topology(*(a - b for a, b in zip(ours, theirs)))
+    return Topology(*(a - b for a, b in zip(ours, theirs, strict=True)))
 
 
 def _centreline(mask: np.ndarray, connectivity: int) -> np.ndarray:
@@ -119,6 +133,18 @@ def cl_dice(prediction: ArrayLike, reference: ArrayLike, connectivity: int) -> f
     -------
     float
         clDice, between 0 and 1.
+
+    Raises
+    ------
+    TypeError
+        If ``prediction`` or ``reference`` has a floating-point dtype, or
+        ``connectivity`` is not an integer.
+    ValueError
+        If ``prediction`` or ``reference`` is not 2D or 3D or has an empty axis,
+        their shapes differ, or ``connectivity`` does not exist in their
+        dimension.
+    digitopo.DigitopoError
+        If ``connectivity`` is 18, or the image is too large for the core.
 
     Examples
     --------

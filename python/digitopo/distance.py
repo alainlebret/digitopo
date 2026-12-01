@@ -44,7 +44,7 @@ its Applications to Image and Signal Processing, Springer, 2000, pp. 331-340.
 from __future__ import annotations
 
 import numpy as np
-from numpy.typing import ArrayLike
+from numpy.typing import ArrayLike, NDArray
 
 from digitopo import _core
 from digitopo._checks import check_extent
@@ -65,7 +65,7 @@ _KINDS_2D = (1, 4, 8)
 _KINDS_3D = (6, 18, 26)
 
 
-def distance_map(image: ArrayLike, kind: str = "squared_euclidean") -> np.ndarray:
+def distance_map(image: ArrayLike, kind: str = "squared_euclidean") -> NDArray[np.int32]:
     """Compute the distance of every object pixel to the background.
 
     Parameters

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: CECILL-2.1
 // Copyright (c) 2026 Alain Lebret. Distributed under the CeCILL v2.1 licence (see LICENSE).
+// Portions Copyright ESIEE (2009): from Pink (Michel Couprie, Gilles Bertrand), through pink26.
 
 //! Parallel 3D thinning based on critical kernels (26-connected objects).
 //!
@@ -117,7 +118,7 @@ impl Tables {
         }
     }
 
-    /// The 2D mask of match_vois2: w[i] = v[i] || v[i + 9], i = 0..7.
+    /// The 2D mask of match_vois2: `w[i] = v[i] || v[i + 9]`, `i = 0..7`.
     #[inline]
     fn mask(&self, v: &Vois) -> (u8, u8) {
         let mut t = 0usize;
@@ -481,7 +482,12 @@ impl Framed {
     #[inline]
     fn is_border(&self, p: usize) -> bool {
         let (rs, ps, n) = (self.rs, self.ps, self.n);
-        p % rs == rs - 1 || p % ps < rs || p % rs == 0 || p % ps >= ps - rs || p < ps || p >= n - ps
+        p % rs == rs - 1
+            || p % ps < rs
+            || p.is_multiple_of(rs)
+            || p % ps >= ps - rs
+            || p < ps
+            || p >= n - ps
     }
 
     /// 3D configuration of the 26 neighbours of p (nonzero = object).
