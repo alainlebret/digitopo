@@ -34,8 +34,8 @@ jobs:
           - { os: macos-15, label: "GitHub runner, macOS ARM64" }
           - { os: windows-2025, label: "GitHub runner, Windows x86-64" }
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
       - name: Install the released packages
@@ -52,7 +52,7 @@ jobs:
         env:
           TIMINGS_LABEL: ${{ matrix.label }}
         run: python benches/timings.py "timings-${{ matrix.os }}.json"
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: timings-${{ matrix.os }}
           path: timings-${{ matrix.os }}.json
