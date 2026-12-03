@@ -1,0 +1,21 @@
+# Dependabot: once a month, one pull request per ecosystem: the GitHub
+# actions of the workflows, and the crates of digitopo, verify/ and fuzz/
+# (pyo3, numpy, rayon, cc, libfuzzer-sys...). The CI of the pull request
+# says whether they still build and give the same results.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: cargo
+    directories: ["/", "/verify", "/fuzz"]
+    schedule:
+      interval: monthly
+    groups:
+      crates:
+        patterns: ["*"]
