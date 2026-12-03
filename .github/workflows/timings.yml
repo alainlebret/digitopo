@@ -1,0 +1,58 @@
+# Times pink26 (C) and digitopo (Rust) on the GitHub runners with
+# benches/timings.py, from the released packages: digitopo from PyPI,
+# pink26 from the wheels of its GitHub release. Run by hand; each runner
+# uploads a JSON file (artifact timings-<runner>).
+#
+# The runners are shared virtual machines: the times vary by about 10 % from
+# one run to the next. They show the order of magnitude and the ratio
+# between the two libraries, not the speed of a given PC.
+name: Timings
+
+on:
+  workflow_dispatch:
+    inputs:
+      digitopo:
+        description: "digitopo version (PyPI)"
+        default: "0.1.0"
+      pink26:
+        description: "pink26 version (GitHub release)"
+        default: "0.1.1"
+
+permissions:
+  contents: read
+
+jobs:
+  timings:
+    name: Timings (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, label: "GitHub runner, Linux x86-64" }
+          - { os: ubuntu-24.04-arm, label: "GitHub runner, Linux ARM64" }
+          - { os: macos-15, label: "GitHub runner, macOS ARM64" }
+          - { os: windows-2025, label: "GitHub runner, Windows x86-64" }
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Install the released packages
+        shell: bash
+        env:
+          DIGITOPO: ${{ inputs.digitopo }}
+          PINK26: ${{ inputs.pink26 }}
+        run: |
+          python -m pip install "digitopo==$DIGITOPO" scipy
+          python -m pip install --only-binary=:all: "pink26==$PINK26" \
+            --find-links "https://github.com/alainlebret/pink26/releases/expanded_assets/v$PINK26"
+      - name: Time
+        shell: bash
+        env:
+          TIMINGS_LABEL: ${{ matrix.label }}
+        run: python benches/timings.py "timings-${{ matrix.os }}.json"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: timings-${{ matrix.os }}
+          path: timings-${{ matrix.os }}.json
