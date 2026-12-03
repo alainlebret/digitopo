@@ -4,6 +4,8 @@
 
 Digital topology operators for binary and grey-level images in 2D and 3D (simple points also in 4D), written in Rust with a NumPy interface.
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24776638.svg)](https://doi.org/10.5281/zenodo.24776638)
+
 Status: beta. Every public function of [pink26](https://github.com/alainlebret/pink26) is provided, with identical results point by point.
 
 ## Installation
