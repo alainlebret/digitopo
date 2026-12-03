@@ -6,6 +6,8 @@ numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-03
+
 ### Added
 
 - `CITATION.cff` and `.zenodo.json`: how to cite digitopo, and the metadata of its
@@ -96,4 +98,5 @@ release, are in the git history.
   published on GitHub Pages by `.github/workflows/docs.yml`.
 
 [Unreleased]: https://github.com/alainlebret/digitopo/compare/v0.1.0...HEAD
+[0.1.1]: https://github.com/alainlebret/digitopo/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/alainlebret/digitopo/releases/tag/v0.1.0
