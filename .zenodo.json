@@ -1,0 +1,34 @@
+{
+  "title": "digitopo: digital topology for Python, in Rust",
+  "upload_type": "software",
+  "description": "<p>A Rust library with a Python interface for digital topology in 2D and 3D: topological numbers, simple points, homotopic thinnings and skeletons, homotopic grayscale operators, topological and labelled watersheds, distance maps, Euler characteristic and skeleton measurements.</p><p>It is a rewrite of pink26, itself derived from Pink, the image-processing library of Michel Couprie and Gilles Bertrand (ESIEE), and gives the same results point by point. Documentation: https://alainlebret.github.io/digitopo/</p>",
+  "creators": [
+    {
+      "name": "Lebret, Alain",
+      "orcid": "0000-0002-3566-2261",
+      "affiliation": "ENSICAEN"
+    }
+  ],
+  "license": "cecill-2.1",
+  "keywords": [
+    "image processing",
+    "digital topology",
+    "skeleton",
+    "thinning",
+    "watershed",
+    "Rust",
+    "Python"
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "https://alainlebret.github.io/digitopo/",
+      "relation": "isDocumentedBy",
+      "resource_type": "publication-softwaredocumentation"
+    },
+    {
+      "identifier": "https://github.com/alainlebret/pink26",
+      "relation": "isDerivedFrom",
+      "resource_type": "software"
+    }
+  ]
+}

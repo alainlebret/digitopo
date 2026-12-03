@@ -6,6 +6,13 @@ numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `CITATION.cff` and `.zenodo.json`: how to cite digitopo, and the metadata of its
+  archive on Zenodo (one DOI per release).
+- `benches/timings.py` and the Timings workflow: times of pink26 and digitopo
+  on a machine, written to a JSON file.
+
 ## [0.1.0] - 2026-12-01
 
 First public release. The changes made during the development, before this

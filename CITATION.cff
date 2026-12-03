@@ -1,0 +1,47 @@
+cff-version: 1.2.0
+message: "If you use digitopo, please cite it as below, together with the papers of the algorithms you use (see the documentation)."
+type: software
+title: "digitopo: digital topology for Python, in Rust"
+abstract: >-
+  A Rust library with a Python interface for digital topology in 2D and 3D:
+  topological numbers, simple points, homotopic thinnings and skeletons,
+  homotopic grayscale operators, topological and labelled watersheds,
+  distance maps, Euler characteristic and skeleton measurements. It is a
+  rewrite of pink26, itself derived from Pink, the image-processing library
+  of Michel Couprie and Gilles Bertrand (ESIEE), and gives the same results
+  point by point.
+license: CECILL-2.1
+repository-code: "https://github.com/alainlebret/digitopo"
+url: "https://alainlebret.github.io/digitopo/"
+keywords:
+  - image processing
+  - digital topology
+  - skeleton
+  - thinning
+  - watershed
+  - Rust
+  - Python
+authors:
+  - family-names: Lebret
+    given-names: Alain
+    orcid: "https://orcid.org/0000-0002-3566-2261"
+    affiliation: ENSICAEN
+references:
+  - type: software
+    title: pink26
+    abstract: "C11 rewrite of Pink, the reference for the results of digitopo."
+    authors:
+      - family-names: Couprie
+        given-names: Michel
+      - family-names: Lebret
+        given-names: Alain
+    repository-code: "https://github.com/alainlebret/pink26"
+  - type: software
+    title: Pink
+    abstract: "Image processing library of ESIEE, from which pink26 and digitopo are derived."
+    authors:
+      - family-names: Couprie
+        given-names: Michel
+      - family-names: Bertrand
+        given-names: Gilles
+    repository-code: "https://github.com/hugues-talbot/pink"
